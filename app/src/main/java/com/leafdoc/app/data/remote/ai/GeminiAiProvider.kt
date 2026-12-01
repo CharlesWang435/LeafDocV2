@@ -9,9 +9,13 @@ import com.google.gson.JsonSyntaxException
 import com.leafdoc.app.data.model.DiseaseInfo
 import com.leafdoc.app.data.model.DiseaseSeverity
 import com.leafdoc.app.data.model.DiagnosisDisplay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+
+private const val GEMINI_TIMEOUT_MS = 90_000L
 
 /**
  * Google Gemini AI provider implementation.
@@ -54,12 +58,19 @@ class GeminiAiProvider @Inject constructor(
                 text(promptText)
             }
 
-            val response = buildModel(temperature, maxTokens).generateContent(content)
+            // The SDK has no request timeout of its own; cap it so a stalled field connection
+            // fails with a clear message instead of spinning forever. (withTimeoutOrNull, not
+            // withTimeout: a TimeoutCancellationException would look like caller cancellation.)
+            val response = withTimeoutOrNull(GEMINI_TIMEOUT_MS) {
+                buildModel(temperature, maxTokens).generateContent(content)
+            } ?: throw Exception("Gemini did not respond within ${GEMINI_TIMEOUT_MS / 1000} seconds")
             val responseText = response.text ?: throw Exception("Empty response from Gemini")
 
             Timber.d("Gemini response received (%d chars)", responseText.length)
 
             parseGeminiResponse(sessionId, responseText)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.e(e, "Failed to analyze leaf image with Gemini")
             Result.failure(e)

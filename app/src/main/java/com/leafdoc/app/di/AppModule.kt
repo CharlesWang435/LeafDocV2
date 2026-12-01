@@ -15,6 +15,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
 import javax.inject.Singleton
 
 @Module
@@ -46,12 +47,16 @@ object AppModule {
     @Provides
     @Singleton
     fun provideDiagnosisRepository(
+        @ApplicationContext context: Context,
+        @ApplicationScope applicationScope: CoroutineScope,
         aiProviderFactory: com.leafdoc.app.data.remote.ai.AiProviderFactory,
         preferencesManager: UserPreferencesManager,
         sessionDao: LeafSessionDao,
         gson: Gson
     ): DiagnosisRepository {
-        return DiagnosisRepository(aiProviderFactory, preferencesManager, sessionDao, gson)
+        return DiagnosisRepository(
+            context, applicationScope, aiProviderFactory, preferencesManager, sessionDao, gson
+        )
     }
 
     @Provides

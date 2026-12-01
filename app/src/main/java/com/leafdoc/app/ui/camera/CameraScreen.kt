@@ -27,6 +27,27 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import com.google.accompanist.permissions.isGranted
+import com.leafdoc.app.ui.components.EmptyState
+import com.leafdoc.app.ui.components.rememberLeafHaptics
+import com.leafdoc.app.ui.theme.CameraDarkTheme
+import com.leafdoc.app.ui.theme.CameraScrim
+import com.leafdoc.app.ui.theme.CameraScrimStrong
+import com.leafdoc.app.ui.theme.LeafAccent
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,12 +82,38 @@ import com.leafdoc.app.camera.ProCameraController
 import com.leafdoc.app.data.model.*
 import kotlinx.coroutines.launch
 
-/** Leaf-green accent used for selected/active controls in the camera UI (matches the app theme). */
-private val LeafAccent = Color(0xFF60AD5E)
+/**
+ * The camera is always presented on a dark surface (regardless of system light/dark mode),
+ * with light status/nav bar icons.
+ */
+@Composable
+fun CameraScreen(
+    onNavigateToGallery: () -> Unit,
+    onNavigateToSettings: () -> Unit,
+    onNavigateToResults: (String) -> Unit,
+    onNavigateToDashboard: () -> Unit,
+) {
+    CameraDarkTheme {
+        CameraScreenContent(
+            onNavigateToGallery = onNavigateToGallery,
+            onNavigateToSettings = onNavigateToSettings,
+            onNavigateToResults = onNavigateToResults,
+            onNavigateToDashboard = onNavigateToDashboard
+        )
+    }
+}
+
+/** Keeps showing the last non-null value while an exit animation runs. */
+@Composable
+private fun <T : Any> rememberLastNonNull(value: T?): T? {
+    var last by remember { mutableStateOf(value) }
+    if (value != null) last = value
+    return last
+}
 
 @OptIn(ExperimentalPermissionsApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun CameraScreen(
+private fun CameraScreenContent(
     onNavigateToGallery: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToResults: (String) -> Unit,
@@ -129,7 +176,6 @@ fun CameraScreen(
 
     val cameraCapabilities by cameraController?.cameraCapabilities?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
     val cameraState by cameraController?.cameraState?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(CameraState.Idle) }
-    val histogramData by cameraController?.histogramData?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
     val currentLens by cameraController?.currentLens?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
     val selectedResolution by cameraController?.selectedResolution?.collectAsStateWithLifecycle() ?: remember { mutableStateOf<android.util.Size?>(null) }
     val rawEnabled by cameraController?.rawEnabled?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
@@ -144,6 +190,31 @@ fun CameraScreen(
             Manifest.permission.ACCESS_COARSE_LOCATION
         )
     )
+
+    val cameraPermissionGranted = permissions.permissions
+        .firstOrNull { it.permission == Manifest.permission.CAMERA }?.status?.isGranted == true
+    val locationPermissionGranted = permissions.permissions
+        .any { it.permission != Manifest.permission.CAMERA && it.status.isGranted }
+
+    // The first GPS request runs before the user answers the permission prompt; retry once granted.
+    LaunchedEffect(locationPermissionGranted) {
+        if (locationPermissionGranted) viewModel.refreshLocation()
+    }
+
+    val vibrateOnCapture by viewModel.vibrateOnCapture.collectAsStateWithLifecycle()
+    val haptics = rememberLeafHaptics(enabled = vibrateOnCapture)
+    val shutterFlash = remember { Animatable(0f) }
+    var showDiscardDialog by remember { mutableStateOf(false) }
+
+    // System Back unwinds the capture flow step by step instead of leaving the app mid-session.
+    BackHandler(enabled = simpleMode || uiState.sessionActive) {
+        when {
+            simpleMode && pendingCapture != null -> viewModel.retakeSimple()
+            simpleMode -> viewModel.exitSimpleMode()
+            uiState.segmentCount > 0 -> showDiscardDialog = true
+            else -> viewModel.cancelSession()
+        }
+    }
 
     LaunchedEffect(uiState.sessionComplete) {
         // Navigate when the session is finished — whether the user saved frames only
@@ -173,7 +244,7 @@ fun CameraScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (permissions.allPermissionsGranted) {
+        if (cameraPermissionGranted) {
             // Camera Preview
             AndroidView(
                 factory = { ctx ->
@@ -291,16 +362,19 @@ fun CameraScreen(
                     .padding(16.dp)
             )
 
-            // Histogram
-            if (cameraSettings.showHistogram && histogramData != null) {
-                HistogramView(
-                    data = histogramData!!,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(top = 72.dp, end = 16.dp)
-                        .size(120.dp, 60.dp)
-                )
+            // Histogram — collected inside its own composable so frame-rate histogram updates
+            // recompose only this box, not the whole camera screen.
+            if (cameraSettings.showHistogram) {
+                cameraController?.let { controller ->
+                    HistogramOverlay(
+                        controller = controller,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .statusBarsPadding()
+                            .padding(top = 72.dp, end = 16.dp)
+                            .size(120.dp, 60.dp)
+                    )
+                }
             }
 
             // Pro Controls Panel - compact bottom strip design
@@ -342,14 +416,20 @@ fun CameraScreen(
                     // collide on the camera device and black out the preview.
                     if (cameraState != CameraState.Capturing) {
                         scope.launch {
+                            shutterFlash.snapTo(0.55f)
+                            shutterFlash.animateTo(0f, tween(220))
+                        }
+                        scope.launch {
                             try {
                                 cameraController?.captureImage()?.let { image ->
+                                    haptics.confirm()
                                     if (simpleMode) viewModel.onSimpleCaptured(image)
                                     else viewModel.onImageCaptured(image)
                                 }
                             } catch (e: CaptureInProgressException) {
                                 // Debounce race — a capture was already in flight. Silently ignore.
                             } catch (e: Exception) {
+                                haptics.reject()
                                 viewModel.reportCaptureError(e.message ?: "Capture failed")
                             }
                         }
@@ -400,6 +480,8 @@ fun CameraScreen(
             // Tap-to-focus ring
             focusTapPoint?.let { pt ->
                 val ringHalfPx = with(androidx.compose.ui.platform.LocalDensity.current) { 36.dp.toPx() }
+                val ringScale = remember(pt) { Animatable(1.35f) }
+                val ringAlpha = remember(pt) { Animatable(1f) }
                 Box(
                     modifier = Modifier
                         .offset {
@@ -409,10 +491,17 @@ fun CameraScreen(
                             )
                         }
                         .size(72.dp)
+                        .graphicsLayer {
+                            scaleX = ringScale.value
+                            scaleY = ringScale.value
+                            alpha = ringAlpha.value
+                        }
                         .border(2.dp, LeafAccent, CircleShape)
                 )
                 LaunchedEffect(pt) {
-                    kotlinx.coroutines.delay(800)
+                    ringScale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 400f))
+                    kotlinx.coroutines.delay(450)
+                    ringAlpha.animateTo(0f, tween(250))
                     focusTapPoint = null
                 }
             }
@@ -436,25 +525,45 @@ fun CameraScreen(
 
             // Status Message — top-anchored; in Simple mode it sits below the metadata bar so it
             // never collides with the focus panel / controls at the bottom.
-            uiState.message?.let { message ->
+            val lastMessage = rememberLastNonNull(uiState.message)
+            AnimatedVisibility(
+                visible = uiState.message != null && uiState.error == null,
+                enter = slideInVertically { -it / 2 } + fadeIn(),
+                exit = slideOutVertically { -it / 2 } + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = if (simpleMode) 224.dp else 72.dp, start = 16.dp, end = 16.dp)
+            ) {
+                StatusMessage(message = lastMessage.orEmpty())
+            }
+
+            // Error banner, shown over the preview and auto-dismissed.
+            val lastError = rememberLastNonNull(uiState.error)
+            AnimatedVisibility(
+                visible = uiState.error != null,
+                enter = slideInVertically { -it / 2 } + fadeIn(),
+                exit = slideOutVertically { -it / 2 } + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = if (simpleMode) 224.dp else 72.dp, start = 16.dp, end = 16.dp)
+            ) {
                 StatusMessage(
-                    message = message,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = if (simpleMode) 224.dp else 72.dp, start = 16.dp, end = 16.dp)
+                    message = lastError.orEmpty(),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    icon = Icons.Default.ErrorOutline
                 )
             }
 
-            // Error overlay (red), shown over the preview and auto-dismissed.
-            uiState.error?.let { error ->
-                StatusMessage(
-                    message = error,
-                    color = Color.Red.copy(alpha = 0.85f),
+            // Shutter flash (visual capture confirmation)
+            if (shutterFlash.value > 0f) {
+                Box(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = if (simpleMode) 224.dp else 72.dp, start = 16.dp, end = 16.dp)
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = shutterFlash.value }
+                        .background(Color.White)
                 )
             }
 
@@ -502,6 +611,30 @@ fun CameraScreen(
                     viewModel.startNewSession(farmerId, fieldId, treatment, leafNumber)
                 }
                 showSessionDialog = false
+            }
+        )
+    }
+
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            icon = { Icon(Icons.Default.DeleteSweep, contentDescription = null) },
+            title = { Text("Discard this session?") },
+            text = { Text("The ${uiState.segmentCount} frame(s) captured so far will be deleted. Tap Finish (✓) instead to keep them.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDiscardDialog = false
+                        viewModel.cancelSession()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) { Text("Discard") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardDialog = false }) { Text("Keep capturing") }
             }
         )
     }
@@ -594,7 +727,7 @@ private fun TopBar(
                     Icon(
                         imageVector = Icons.Default.Camera,
                         contentDescription = null,
-                        tint = Color.Green,
+                        tint = LeafAccent,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -795,13 +928,17 @@ private fun BottomControls(
                 Button(
                     onClick = onStartSession,
                     enabled = !isProcessing,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Red),
-                    shape = RoundedCornerShape(28.dp),
-                    modifier = Modifier.height(56.dp)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LeafAccent,
+                        contentColor = Color(0xFF0B1F0B)
+                    ),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 28.dp),
+                    modifier = Modifier.height(60.dp)
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
+                    Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Start Session", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Start Session", style = MaterialTheme.typography.titleMedium)
                 }
             }
 
@@ -812,12 +949,12 @@ private fun BottomControls(
                     enabled = !isProcessing,
                     modifier = Modifier
                         .size(48.dp)
-                        .background(Color.Green.copy(alpha = 0.8f), CircleShape)
+                        .background(LeafAccent, CircleShape)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Check,
-                        contentDescription = "Finish",
-                        tint = Color.White
+                        contentDescription = "Finish session",
+                        tint = Color(0xFF0B1F0B)
                     )
                 }
             } else {
@@ -846,27 +983,49 @@ private fun CaptureButton(
     onCapture: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Classic shutter: white ring, leaf-green disc that springs inward while pressed.
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val discScale by animateFloatAsState(
+        targetValue = if (pressed) 0.82f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 600f),
+        label = "shutterPress"
+    )
     Box(
         modifier = modifier
+            .border(4.dp, Color.White, CircleShape)
+            .padding(7.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.9f))
-            .border(4.dp, if (sessionActive) Color.Green else Color.White, CircleShape)
-            .clickable(enabled = enabled, onClick = onCapture),
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onCapture
+            )
+            .semantics {
+                role = Role.Button
+                contentDescription = "Capture"
+            },
         contentAlignment = Alignment.Center
     ) {
-        if (isCapturing) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(40.dp),
-                color = Color.Green,
-                strokeWidth = 3.dp
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(60.dp)
-                    .clip(CircleShape)
-                    .background(if (sessionActive) Color.Green else Color.Red)
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = discScale
+                    scaleY = discScale
+                }
+                .clip(CircleShape)
+                .background(if (enabled || isCapturing) LeafAccent else LeafAccent.copy(alpha = 0.4f)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isCapturing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(34.dp),
+                    color = Color.White,
+                    strokeWidth = 3.dp
+                )
+            }
         }
     }
 }
@@ -1128,28 +1287,40 @@ private fun GridOverlay(
 }
 
 @Composable
+private fun HistogramOverlay(
+    controller: ProCameraController,
+    modifier: Modifier = Modifier
+) {
+    val data by controller.histogramData.collectAsStateWithLifecycle()
+    data?.let { HistogramView(data = it, modifier = modifier) }
+}
+
+private val HistogramFill = Color.White.copy(alpha = 0.8f)
+
+@Composable
 private fun HistogramView(
     data: IntArray,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier,
-        color = Color.Black.copy(alpha = 0.7f),
-        shape = RoundedCornerShape(8.dp)
+        color = CameraScrim,
+        shape = RoundedCornerShape(12.dp)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
-            val maxValue = data.maxOrNull()?.toFloat() ?: 1f
-            val barWidth = size.width / 256
-
-            for (i in data.indices) {
-                val barHeight = (data[i] / maxValue) * size.height
-                drawLine(
-                    color = Color.White.copy(alpha = 0.8f),
-                    start = Offset(i * barWidth, size.height),
-                    end = Offset(i * barWidth, size.height - barHeight),
-                    strokeWidth = barWidth
-                )
+        Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+            if (data.isEmpty()) return@Canvas
+            val maxValue = (data.maxOrNull() ?: 1).coerceAtLeast(1).toFloat()
+            val step = size.width / (data.size - 1).coerceAtLeast(1)
+            // One filled path instead of 256 separate line draws per frame.
+            val path = Path().apply {
+                moveTo(0f, size.height)
+                for (i in data.indices) {
+                    lineTo(i * step, size.height - (data[i] / maxValue) * size.height)
+                }
+                lineTo(size.width, size.height)
+                close()
             }
+            drawPath(path, HistogramFill)
         }
     }
 }
@@ -1163,7 +1334,7 @@ private fun SegmentsStrip(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(segments) { segment ->
+        items(segments, key = { it.id }) { segment ->
             Surface(
                 modifier = Modifier.size(60.dp),
                 shape = RoundedCornerShape(8.dp),
@@ -1200,19 +1371,26 @@ private fun SegmentsStrip(
 private fun StatusMessage(
     message: String,
     modifier: Modifier = Modifier,
-    color: Color = Color.Black.copy(alpha = 0.7f)
+    color: Color = CameraScrimStrong,
+    contentColor: Color = Color.White,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null
 ) {
     Surface(
-        modifier = modifier,
+        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
         color = color,
-        shape = RoundedCornerShape(8.dp)
+        contentColor = contentColor,
+        shape = CircleShape
     ) {
-        Text(
-            text = message,
-            color = Color.White,
-            fontSize = 14.sp,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(text = message, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
@@ -1229,7 +1407,7 @@ private fun ProcessingOverlay(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             CircularProgressIndicator(
-                color = Color.Green,
+                color = LeafAccent,
                 modifier = Modifier.size(64.dp)
             )
             Spacer(modifier = Modifier.height(16.dp))
@@ -1250,37 +1428,17 @@ private fun PermissionRequest(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(MaterialTheme.colorScheme.background)
+            .systemBarsPadding(),
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(32.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.CameraAlt,
-                contentDescription = null,
-                modifier = Modifier.size(80.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(24.dp))
-            Text(
-                text = "Camera Permission Required",
-                style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "LeafDoc needs camera and location access to capture and tag leaf images.",
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(24.dp))
-            Button(onClick = onRequestPermissions) {
-                Text("Grant Permissions")
-            }
-        }
+        EmptyState(
+            icon = Icons.Default.CameraAlt,
+            title = "Allow camera access",
+            body = "LeafDoc needs the camera to photograph leaves. Location is optional and is used to tag each capture with GPS coordinates.",
+            actionLabel = "Continue",
+            onAction = onRequestPermissions
+        )
     }
 }
 
@@ -1657,13 +1815,13 @@ private fun CompactControlButton(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (isSelected) Color.Green else Color.White,
+            tint = if (isSelected) LeafAccent else Color.White,
             modifier = Modifier.size(20.dp)
         )
         if (showValue && value.isNotEmpty()) {
             Text(
                 text = value,
-                color = if (isSelected) Color.Green else Color.White,
+                color = if (isSelected) LeafAccent else Color.White,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1
@@ -1693,7 +1851,7 @@ private fun CompactOptionSelector(
                 val isSelected = index == selectedIndex
                 Surface(
                     modifier = Modifier.clickable { onSelect(index) },
-                    color = if (isSelected) Color.Green else Color.White.copy(alpha = 0.15f),
+                    color = if (isSelected) LeafAccent else Color.White.copy(alpha = 0.15f),
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
@@ -1729,7 +1887,7 @@ private fun CompactSliderControl(
             )
             Text(
                 text = valueLabel,
-                color = Color.Green,
+                color = LeafAccent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -1740,8 +1898,8 @@ private fun CompactSliderControl(
             valueRange = range,
             modifier = Modifier.height(32.dp),
             colors = SliderDefaults.colors(
-                thumbColor = Color.Green,
-                activeTrackColor = Color.Green,
+                thumbColor = LeafAccent,
+                activeTrackColor = LeafAccent,
                 inactiveTrackColor = Color.White.copy(alpha = 0.3f)
             )
         )
@@ -1770,7 +1928,7 @@ private fun CompactFocusControl(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(
                     modifier = Modifier.clickable { onFocusChange(CameraSettings.FOCUS_AUTO) },
-                    color = if (isAuto) Color.Green else Color.White.copy(alpha = 0.15f),
+                    color = if (isAuto) LeafAccent else Color.White.copy(alpha = 0.15f),
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
@@ -1785,7 +1943,7 @@ private fun CompactFocusControl(
                     modifier = Modifier.clickable {
                         if (isAuto) onFocusChange(hyperfocalDistance)
                     },
-                    color = if (!isAuto) Color.Green else Color.White.copy(alpha = 0.15f),
+                    color = if (!isAuto) LeafAccent else Color.White.copy(alpha = 0.15f),
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
@@ -1805,8 +1963,8 @@ private fun CompactFocusControl(
                 valueRange = 0f..maxFocusDistance,
                 modifier = Modifier.height(32.dp),
                 colors = SliderDefaults.colors(
-                    thumbColor = Color.Green,
-                    activeTrackColor = Color.Green,
+                    thumbColor = LeafAccent,
+                    activeTrackColor = LeafAccent,
                     inactiveTrackColor = Color.White.copy(alpha = 0.3f)
                 )
             )

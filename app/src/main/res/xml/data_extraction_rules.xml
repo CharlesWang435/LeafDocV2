@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <!-- Only shared prefs go to the cloud; the database is not included. -->
         <include domain="sharedpref" path="."/>
-        <exclude domain="database" path="leafdoc_database"/>
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="."/>

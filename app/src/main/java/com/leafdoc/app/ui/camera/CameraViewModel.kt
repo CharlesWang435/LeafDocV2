@@ -16,7 +16,10 @@ import com.leafdoc.app.stitching.StitchResult
 import com.leafdoc.app.util.LocationData
 import com.leafdoc.app.util.LocationManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -178,18 +181,39 @@ class CameraViewModel @Inject constructor(
         }
     }
 
-    private fun observeLocation() {
+    private fun observeLocation() = refreshLocation()
+
+    /**
+     * (Re)fetch the GPS fix. Called at startup and again once location permission is granted —
+     * on first launch the startup call runs before the user has answered the permission prompt.
+     */
+    fun refreshLocation() {
         viewModelScope.launch {
             try {
-                currentLocation = locationManager.getCurrentLocation()
+                locationManager.getCurrentLocation()?.let { currentLocation = it }
             } catch (e: Exception) {
                 // Location not available
             }
         }
     }
 
+    /** Make a last attempt at a GPS fix before a session/capture is saved without one. */
+    private suspend fun ensureLocation() {
+        if (currentLocation != null) return
+        try {
+            withTimeoutOrNull(3_000) { locationManager.getCurrentLocation() }?.let { currentLocation = it }
+        } catch (e: Exception) {
+            // Location not available
+        }
+    }
+
+    /** Whether to vibrate on capture (Settings → "Vibrate on capture"). */
+    val vibrateOnCapture: StateFlow<Boolean> = preferencesManager.vibrateOnCapture
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
     fun startNewSession(farmerId: String = "", fieldId: String = "", treatment: String = "", leafNumber: Int = 1) {
         viewModelScope.launch {
+            ensureLocation()
             try {
                 currentSession = sessionRepository.createSession(
                     farmerId = farmerId,
@@ -265,11 +289,16 @@ class CameraViewModel @Inject constructor(
                     val sourceBitmap = capturedImage.bitmap
                         ?: throw Exception("Captured image has no bitmap")
 
-                    // Crop the captured image according to the crop rectangle (if enabled)
-                    croppedBitmap = if (_cropRectEnabled.value) {
-                        cropBitmap(sourceBitmap, _cropRect.value)
-                    } else {
-                        sourceBitmap.copy(sourceBitmap.config ?: Bitmap.Config.ARGB_8888, false)
+                    // Crop the captured image according to the crop rectangle (if enabled).
+                    // Full-size bitmap work runs off the main thread so the shutter never hitches.
+                    val cropEnabled = _cropRectEnabled.value
+                    val rect = _cropRect.value
+                    croppedBitmap = withContext(Dispatchers.Default) {
+                        if (cropEnabled) {
+                            cropBitmap(sourceBitmap, rect)
+                        } else {
+                            sourceBitmap.copy(sourceBitmap.config ?: Bitmap.Config.ARGB_8888, false)
+                        }
                     }
 
                     // Save in the user-selected capture format
@@ -357,19 +386,14 @@ class CameraViewModel @Inject constructor(
     /**
      * Crops a bitmap according to the given crop rectangle.
      *
-     * The crop rectangle is defined as fractions (0-1) of the preview view.
-     * Since the preview uses FILL_CENTER scaling, parts of the camera image
-     * may be cropped to fill the screen. We need to account for this when
-     * mapping the crop rectangle to the actual captured image.
+     * The crop rectangle is defined as fractions (0-1) of the whole PreviewView. The preview
+     * uses FIT_CENTER scaling: the entire captured image is visible, centered, with letterbox
+     * bars on one axis. So we:
+     * 1. Work out the band of the view the image occupies (and the bar size on each side)
+     * 2. Map each crop edge from view-fraction to image-fraction by removing that offset/scale
      *
-     * With FILL_CENTER:
-     * - If image is wider than screen: sides of image are cropped, full height visible
-     * - If image is taller than screen: top/bottom of image are cropped, full width visible
-     *
-     * Key insight: The cropRect values (0-1) represent fractions of the VISIBLE preview area,
-     * not the full captured image. We need to:
-     * 1. Determine which portion of the full image is visible in the preview
-     * 2. Map the crop rectangle (which is relative to this visible portion) to absolute image coordinates
+     * This depends on the PreviewView staying FIT_CENTER and on the crop overlay having the
+     * same bounds as the preview — don't pad/inset either one.
      */
     private fun cropBitmap(source: Bitmap, cropRect: CropRect): Bitmap {
         val imageWidth = source.width.toFloat()
@@ -574,6 +598,7 @@ class CameraViewModel @Inject constructor(
         viewModelScope.launch {
             val image = _pendingCapture.value ?: return@launch
             _uiState.update { it.copy(isProcessing = true, message = "Saving & exporting...") }
+            ensureLocation()
             try {
                 val farmerId = _simpleFarmerId.value
                 val fieldId = _simpleFieldId.value

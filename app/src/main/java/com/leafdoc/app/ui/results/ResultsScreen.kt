@@ -2,6 +2,9 @@ package com.leafdoc.app.ui.results
 
 import android.content.Intent
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,21 +21,36 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.leafdoc.app.data.model.*
 import com.leafdoc.app.ui.camera.ManualAlignmentScreen
 import com.leafdoc.app.ui.components.ClickableZoomableImage
+import com.leafdoc.app.ui.components.DiagnosisStatusChip
+import com.leafdoc.app.ui.components.StatusChip
+import com.leafdoc.app.ui.components.shimmer
+import com.leafdoc.app.ui.theme.NumericStyle
+import com.leafdoc.app.ui.theme.statusColors
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -69,15 +87,18 @@ fun ResultsScreen(
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var showReanalyzeDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    // Handle session deletion
-    LaunchedEffect(uiState.sessionDeleted) {
-        if (uiState.sessionDeleted) {
-            onNavigateBack()
-        }
+    // Analysis runs on the app scope, so the DB status is the source of truth: coming back to
+    // this screen mid-analysis still shows progress.
+    val isAnalyzing = uiState.isAnalyzing || session?.diagnosisStatus.let {
+        it == DiagnosisStatus.UPLOADING || it == DiagnosisStatus.PROCESSING
     }
 
-    // Handle share intent
+    LaunchedEffect(uiState.sessionDeleted) {
+        if (uiState.sessionDeleted) onNavigateBack()
+    }
+
     LaunchedEffect(uiState.shareUri) {
         uiState.shareUri?.let { uri ->
             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -91,10 +112,18 @@ fun ResultsScreen(
     }
 
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text("Leaf Analysis") },
+            LargeTopAppBar(
+                scrollBehavior = scrollBehavior,
+                title = {
+                    Text(
+                        text = session?.let { "Leaf #${it.leafNumber}" } ?: "Leaf analysis",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -105,24 +134,35 @@ fun ResultsScreen(
                         Icon(Icons.Default.Share, contentDescription = "Share")
                     }
                     IconButton(onClick = { showDeleteConfirmation = true }) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = "Delete",
-                            tint = MaterialTheme.colorScheme.error
-                        )
+                        Icon(Icons.Default.Delete, contentDescription = "Delete session")
                     }
                 }
             )
         }
     ) { paddingValues ->
-        if (session == null) {
-            Box(
+        val current = session
+        if (current == null) {
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(paddingValues),
-                contentAlignment = Alignment.Center
+                    .padding(paddingValues)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                CircularProgressIndicator()
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1.4f)
+                        .clip(MaterialTheme.shapes.large)
+                        .shimmer()
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                        .clip(MaterialTheme.shapes.large)
+                        .shimmer()
+                )
             }
         } else {
             Column(
@@ -130,85 +170,57 @@ fun ResultsScreen(
                     .fillMaxSize()
                     .padding(paddingValues)
                     .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Image Preview — falls back to the first frame (its displayable proxy) when
+                // Hero image — falls back to the first frame (its displayable proxy) when
                 // there's no stitched image.
-                val mainImagePath = session!!.stitchedImagePath ?: segments.firstOrNull()?.displayPath()
+                val mainImagePath = current.stitchedImagePath ?: segments.firstOrNull()?.displayPath()
                 ImagePreviewCard(
                     imagePath = mainImagePath,
-                    segmentCount = session!!.segmentCount,
-                    isStitched = session!!.stitchedImagePath != null,
+                    segmentCount = current.segmentCount,
+                    isStitched = current.stitchedImagePath != null,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(1.5f)
-                        .padding(16.dp)
+                        .aspectRatio(1.4f)
                 )
 
-                // Individual Frames Section (only show if multiple segments) - MOVED HERE
-                if (segments.size > 1) {
-                    IndividualFramesCard(
-                        segments = segments,
-                        isAnalyzing = uiState.isAnalyzing,
-                        onDiagnoseFrame = { path -> viewModel.analyzeDiagnosis(path) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-
-                // Stitch / Edit Alignment Card (only show if multiple segments)
-                if (segments.size > 1) {
-                    EditAlignmentCard(
-                        segmentCount = segments.size,
-                        isStitched = session!!.stitchedImagePath != null,
-                        isLoading = uiState.isLoading,
-                        onEditAlignment = { viewModel.prepareForAlignment() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-
-                // Session Info
-                SessionInfoCard(
-                    session = session!!,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Diagnosis Section
                 DiagnosisCard(
-                    session = session!!,
+                    session = current,
                     diagnosis = diagnosis,
-                    isAnalyzing = uiState.isAnalyzing,
+                    isAnalyzing = isAnalyzing,
                     canAnalyze = mainImagePath != null,
                     onAnalyze = { viewModel.analyzeDiagnosis() },
                     onReanalyze = { showReanalyzeDialog = true },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
+                    modifier = Modifier.fillMaxWidth()
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                if (segments.size > 1) {
+                    IndividualFramesCard(
+                        segments = segments,
+                        isAnalyzing = isAnalyzing,
+                        onDiagnoseFrame = { path -> viewModel.analyzeDiagnosis(path) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    EditAlignmentCard(
+                        segmentCount = segments.size,
+                        isStitched = current.stitchedImagePath != null,
+                        isLoading = uiState.isLoading,
+                        onEditAlignment = { viewModel.prepareForAlignment() },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
-                // Export Section
+                SessionInfoCard(session = current, modifier = Modifier.fillMaxWidth())
+
                 ExportCard(
-                    session = session!!,
+                    session = current,
                     segments = segments,
                     settings = exportSettings,
                     uiState = uiState,
                     onExportClick = { showExportDialog = true },
                     onShareClick = { viewModel.shareMultipleImages() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))
@@ -216,7 +228,6 @@ fun ResultsScreen(
         }
     }
 
-    // Export Dialog
     if (showExportDialog && session != null) {
         ExportDialog(
             session = session!!,
@@ -230,7 +241,6 @@ fun ResultsScreen(
         )
     }
 
-    // Share Intent for multiple images
     LaunchedEffect(uiState.shareUris) {
         val uris = uiState.shareUris
         if (uris != null && uris.isNotEmpty()) {
@@ -250,34 +260,30 @@ fun ResultsScreen(
         }
     }
 
-    // Delete Confirmation
     if (showDeleteConfirmation) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirmation = false },
-            title = { Text("Delete Session") },
-            text = { Text("Are you sure you want to delete this leaf session? This action cannot be undone.") },
+            icon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
+            title = { Text("Delete this session?") },
+            text = { Text("Its images and diagnosis are removed from the app. Files already exported to your gallery are kept.") },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         viewModel.deleteSession()
                         showDeleteConfirmation = false
                     },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
                     )
-                ) {
-                    Text("Delete")
-                }
+                ) { Text("Delete") }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirmation = false }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { showDeleteConfirmation = false }) { Text("Cancel") }
             }
         )
     }
 
-    // Reanalyze Dialog
     if (showReanalyzeDialog) {
         ReanalyzeDialog(
             availableProviders = viewModel.availableProviders,
@@ -290,7 +296,6 @@ fun ResultsScreen(
         )
     }
 
-    // Manual Alignment Screen
     if (showAlignmentScreen && alignmentPaths.isNotEmpty()) {
         ManualAlignmentScreen(
             segmentPaths = alignmentPaths,
@@ -302,7 +307,6 @@ fun ResultsScreen(
         )
     }
 
-    // Error/Success Snackbars
     LaunchedEffect(uiState.error) {
         uiState.error?.let {
             snackbarHostState.showSnackbar(it)
@@ -326,7 +330,8 @@ private fun ImagePreviewCard(
 ) {
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp)
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (imagePath != null) {
@@ -337,53 +342,65 @@ private fun ImagePreviewCard(
                     contentScale = ContentScale.Fit
                 )
             } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            Icons.Default.Image,
-                            contentDescription = null,
-                            modifier = Modifier.size(48.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "Image not available",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Icon(
+                        Icons.Default.HideImage,
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text("Image not available", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
-            // Segment count badge
-            Surface(
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.Layers,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "$segmentCount ${if (segmentCount == 1) "frame" else "frames"}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
+                StatusChip(
+                    label = "$segmentCount ${if (segmentCount == 1) "frame" else "frames"}",
+                    icon = Icons.Default.Layers,
+                    containerColor = Color.Black.copy(alpha = 0.55f),
+                    contentColor = Color.White
+                )
+                if (isStitched) {
+                    StatusChip(
+                        label = "Stitched",
+                        icon = Icons.Default.Panorama,
+                        containerColor = Color.Black.copy(alpha = 0.55f),
+                        contentColor = Color.White
                     )
                 }
             }
+            Icon(
+                Icons.Default.ZoomIn,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.8f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp)
+                    .size(22.dp)
+            )
         }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, icon: ImageVector, trailing: @Composable () -> Unit = {}) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        trailing()
     }
 }
 
@@ -392,35 +409,26 @@ private fun SessionInfoCard(
     session: LeafSession,
     modifier: Modifier = Modifier
 ) {
-    val dateFormat = remember { SimpleDateFormat("MMMM dd, yyyy 'at' HH:mm", Locale.getDefault()) }
+    val dateFormat = remember { SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.getDefault()) }
 
-    Card(modifier = modifier) {
+    Card(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Session Details",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            InfoRow(label = "Leaf Number", value = "#${session.leafNumber}")
-            InfoRow(label = "Captured", value = dateFormat.format(Date(session.createdAt)))
-
-            if (session.farmerId.isNotEmpty()) {
-                InfoRow(label = "Farmer ID", value = session.farmerId)
-            }
-            if (session.fieldId.isNotEmpty()) {
-                InfoRow(label = "Field ID", value = session.fieldId)
-            }
-            if (session.treatment.isNotEmpty()) {
-                InfoRow(label = "Treatment", value = session.treatment)
-            }
-
+            SectionHeader("Session details", Icons.Default.Info)
+            Spacer(modifier = Modifier.height(8.dp))
+            InfoRow(Icons.Default.Eco, "Leaf", "#${session.leafNumber}")
+            InfoRow(Icons.Default.Schedule, "Captured", dateFormat.format(Date(session.createdAt)))
+            if (session.farmerId.isNotEmpty()) InfoRow(Icons.Default.Person, "Farmer", session.farmerId)
+            if (session.fieldId.isNotEmpty()) InfoRow(Icons.Default.Grass, "Field", session.fieldId)
+            if (session.treatment.isNotEmpty()) InfoRow(Icons.Default.Science, "Treatment", session.treatment)
             if (session.latitude != null && session.longitude != null) {
                 InfoRow(
-                    label = "Location",
-                    value = "${"%.6f".format(session.latitude)}, ${"%.6f".format(session.longitude)}"
+                    Icons.Default.Place,
+                    "Location",
+                    "${"%.5f".format(session.latitude)}, ${"%.5f".format(session.longitude)}"
                 )
             }
         }
@@ -428,23 +436,17 @@ private fun SessionInfoCard(
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
+private fun InfoRow(icon: ImageVector, label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = label,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 14.sp
-        )
-        Text(
-            text = value,
-            fontWeight = FontWeight.Medium,
-            fontSize = 14.sp
-        )
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyLarge.merge(NumericStyle), fontWeight = FontWeight.Medium)
     }
 }
 
@@ -458,216 +460,230 @@ private fun DiagnosisCard(
     onReanalyze: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(modifier = modifier) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "AI Diagnosis",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+    Card(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(modifier = Modifier.padding(16.dp).animateContentSize()) {
+            SectionHeader("AI diagnosis", Icons.Default.AutoAwesome) {
+                DiagnosisStatusChip(status = session.diagnosisStatus)
+            }
+            Spacer(modifier = Modifier.height(16.dp))
 
-                when (session.diagnosisStatus) {
-                    DiagnosisStatus.COMPLETED -> {
+            when {
+                isAnalyzing -> AnalyzingPlaceholder(session.diagnosisStatus)
+
+                diagnosis != null -> {
+                    DiagnosisContent(diagnosis)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    OutlinedButton(
+                        onClick = onReanalyze,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Re-analyze with another model")
+                    }
+                }
+
+                else -> {
+                    val failed = session.diagnosisStatus == DiagnosisStatus.FAILED
+                    if (failed) {
                         Surface(
-                            color = Color.Green.copy(alpha = 0.2f),
-                            shape = RoundedCornerShape(8.dp)
+                            color = MaterialTheme.statusColors.issueContainer,
+                            contentColor = MaterialTheme.statusColors.onIssueContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = Color.Green,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.ErrorOutline, contentDescription = null)
+                                Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = "Analyzed",
-                                    color = Color.Green,
-                                    fontSize = 12.sp
+                                    session.diagnosisResult?.takeIf { it.isNotBlank() && !it.trimStart().startsWith("{") }
+                                        ?: "The last analysis didn't finish.",
+                                    style = MaterialTheme.typography.bodyMedium
                                 )
                             }
                         }
-                    }
-                    DiagnosisStatus.FAILED -> {
-                        Surface(
-                            color = Color.Red.copy(alpha = 0.2f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = "Failed",
-                                color = Color.Red,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                    else -> {}
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            if (diagnosis != null) {
-                // Health Score
-                HealthScoreIndicator(
-                    score = diagnosis.healthScore,
-                    isHealthy = diagnosis.isHealthy
-                )
-
-                // Leaf Description - shown right after health score
-                if (!diagnosis.leafDescription.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = "Leaf Description",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
+                        Spacer(Modifier.height(12.dp))
+                    } else {
                         Text(
-                            text = diagnosis.leafDescription,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            modifier = Modifier.padding(12.dp)
+                            text = "Send the image to the cloud AI for disease detection and a health assessment." +
+                                if (session.stitchedImagePath == null && session.segmentCount > 1)
+                                    " Tip: pick a representative frame below to analyze it specifically."
+                                else "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(Modifier.height(12.dp))
                     }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Primary diagnosis
-                Text(
-                    text = "Primary Finding",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = diagnosis.primaryDiagnosis ?: "Unknown",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium
-                )
-
-                // Confidence
-                Spacer(modifier = Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = { diagnosis.confidence / 100f },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                    color = if (diagnosis.isHealthy) Color.Green else MaterialTheme.colorScheme.error,
-                )
-                Text(
-                    text = "${diagnosis.confidence}% confidence",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                // Suggestions
-                if (diagnosis.suggestions.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = "Recommendations",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    diagnosis.suggestions.forEach { suggestion ->
-                        Row(
-                            modifier = Modifier.padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Text(text = "•", modifier = Modifier.padding(end = 8.dp))
-                            Text(text = suggestion, fontSize = 14.sp)
-                        }
+                    Button(
+                        onClick = onAnalyze,
+                        enabled = canAnalyze,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                    ) {
+                        Icon(if (failed) Icons.Default.Refresh else Icons.Default.AutoAwesome, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (failed) "Retry analysis" else "Analyze with AI")
                     }
-                }
-
-                // Reanalyze button
-                Spacer(modifier = Modifier.height(16.dp))
-                OutlinedButton(
-                    onClick = onReanalyze,
-                    enabled = !isAnalyzing,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (isAnalyzing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Analyzing...")
-                    } else {
-                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Reanalyze with Different Model")
-                    }
-                }
-            } else if (session.diagnosisStatus == DiagnosisStatus.PENDING) {
-                // Analyze button
-                Button(
-                    onClick = onAnalyze,
-                    enabled = !isAnalyzing && canAnalyze,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (isAnalyzing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Analyzing...")
-                    } else {
-                        Icon(Icons.Default.Science, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Analyze with AI")
-                    }
-                }
-
-                Text(
-                    text = "Send the image to our cloud AI for disease detection and health assessment." +
-                        if (session.stitchedImagePath == null && session.segmentCount > 1)
-                            " Tip: pick a representative frame below to analyze it specifically."
-                        else "",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-            } else if (session.diagnosisStatus == DiagnosisStatus.PROCESSING ||
-                       session.diagnosisStatus == DiagnosisStatus.UPLOADING) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text("Processing...")
-                }
-            } else if (session.diagnosisStatus == DiagnosisStatus.FAILED) {
-                Button(
-                    onClick = onAnalyze,
-                    enabled = !isAnalyzing,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Retry Analysis")
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AnalyzingPlaceholder(status: DiagnosisStatus) {
+    Column(
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                when (status) {
+                    DiagnosisStatus.UPLOADING -> "Preparing and uploading image…"
+                    else -> "AI is examining the leaf…"
+                },
+                style = MaterialTheme.typography.bodyLarge
+            )
+        }
+        Text(
+            "You can leave this screen. The result is saved when it's ready.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        listOf(1f, 0.85f, 0.6f).forEach { w ->
+            Box(
+                Modifier
+                    .fillMaxWidth(w)
+                    .height(14.dp)
+                    .clip(MaterialTheme.shapes.extraSmall)
+                    .shimmer()
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiagnosisContent(diagnosis: DiagnosisDisplay) {
+    val status = MaterialTheme.statusColors
+    HealthScoreIndicator(score = diagnosis.healthScore, isHealthy = diagnosis.isHealthy)
+
+    Spacer(modifier = Modifier.height(16.dp))
+    Text("Primary finding", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        text = diagnosis.primaryDiagnosis ?: "Unknown",
+        style = MaterialTheme.typography.titleLarge
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    val confidence by animateFloatAsState(diagnosis.confidence / 100f, tween(800), label = "confidence")
+    LinearProgressIndicator(
+        progress = { confidence },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .clip(CircleShape),
+        color = if (diagnosis.isHealthy) status.healthy else status.issue,
+        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        drawStopIndicator = {}
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+        text = "${diagnosis.confidence}% confidence",
+        style = MaterialTheme.typography.labelMedium.merge(NumericStyle),
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    val diseases = diagnosis.diseases.filter { it.probability > 0 }.take(4)
+    if (diseases.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(16.dp))
+        Text("Possible conditions", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(modifier = Modifier.height(6.dp))
+        diseases.forEach { DiseaseRow(it) }
+    }
+
+    if (!diagnosis.leafDescription.isNullOrBlank()) {
+        Spacer(modifier = Modifier.height(16.dp))
+        Text("What the AI sees", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(modifier = Modifier.height(6.dp))
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = MaterialTheme.shapes.medium
+        ) {
+            Text(
+                text = diagnosis.leafDescription,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(12.dp)
+            )
+        }
+    }
+
+    if (diagnosis.suggestions.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(16.dp))
+        Text("Recommendations", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(modifier = Modifier.height(6.dp))
+        diagnosis.suggestions.forEach { suggestion ->
+            Row(
+                modifier = Modifier.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Icon(
+                    Icons.Default.CheckCircleOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp).padding(top = 2.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(text = suggestion, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiseaseRow(disease: DiseaseInfo) {
+    val status = MaterialTheme.statusColors
+    val (container, content) = when (disease.severity) {
+        DiseaseSeverity.LOW -> status.pendingContainer to status.onPendingContainer
+        DiseaseSeverity.MODERATE -> status.warningContainer to status.onWarningContainer
+        DiseaseSeverity.HIGH, DiseaseSeverity.SEVERE -> status.issueContainer to status.onIssueContainer
+    }
+    Column(Modifier.padding(vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                disease.commonName?.takeIf { it.isNotBlank() } ?: disease.name,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            StatusChip(
+                label = disease.severity.name.lowercase().replaceFirstChar { it.uppercase() },
+                containerColor = container,
+                contentColor = content
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("${disease.probability}%", style = MaterialTheme.typography.labelLarge.merge(NumericStyle))
+        }
+        Spacer(Modifier.height(4.dp))
+        LinearProgressIndicator(
+            progress = { disease.probability / 100f },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape),
+            color = content.copy(alpha = 0.8f),
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            drawStopIndicator = {}
+        )
     }
 }
 
@@ -676,25 +692,39 @@ private fun HealthScoreIndicator(
     score: Int,
     isHealthy: Boolean
 ) {
+    val status = MaterialTheme.statusColors
+    val accent = if (isHealthy) status.healthy else status.issue
+    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    val sweep by animateFloatAsState(
+        targetValue = (score.coerceIn(0, 100) / 100f) * 270f,
+        animationSpec = tween(900),
+        label = "healthArc"
+    )
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(
-                    if (isHealthy) Color.Green.copy(alpha = 0.2f)
-                    else Color.Red.copy(alpha = 0.2f)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
+        Box(modifier = Modifier.size(88.dp), contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val stroke = 10.dp.toPx()
+                val inset = stroke / 2
+                val arcSize = Size(size.width - stroke, size.height - stroke)
+                drawArc(
+                    color = track, startAngle = 135f, sweepAngle = 270f, useCenter = false,
+                    topLeft = Offset(inset, inset), size = arcSize,
+                    style = Stroke(stroke, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = accent, startAngle = 135f, sweepAngle = sweep, useCenter = false,
+                    topLeft = Offset(inset, inset), size = arcSize,
+                    style = Stroke(stroke, cap = StrokeCap.Round)
+                )
+            }
             Text(
                 text = "$score",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isHealthy) Color.Green else Color.Red
+                style = MaterialTheme.typography.headlineMedium.merge(NumericStyle),
+                color = accent
             )
         }
 
@@ -702,13 +732,12 @@ private fun HealthScoreIndicator(
 
         Column {
             Text(
-                text = if (isHealthy) "Healthy" else "Issues Detected",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = if (isHealthy) Color.Green else Color.Red
+                text = if (isHealthy) "Looks healthy" else "Issues detected",
+                style = MaterialTheme.typography.titleLarge,
+                color = accent
             )
             Text(
-                text = "Health Score",
+                text = "Estimated health score (0–100)",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -723,87 +752,73 @@ private fun IndividualFramesCard(
     onDiagnoseFrame: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(modifier = modifier) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    Card(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(modifier = Modifier.padding(vertical = 16.dp)) {
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                SectionHeader("Frames", Icons.Default.ViewCarousel) {
+                    Text(
+                        "${segments.size}",
+                        style = MaterialTheme.typography.labelLarge.merge(NumericStyle),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             Text(
-                text = "Individual Frames",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "${segments.size} captured frames - tap to zoom, or diagnose one",
+                text = "Tap to zoom, or diagnose a single frame",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 48.dp, end = 16.dp, top = 2.dp)
             )
 
             Spacer(modifier = Modifier.height(12.dp))
 
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(vertical = 4.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp)
             ) {
                 itemsIndexed(segments, key = { _, segment -> segment.id }) { index, segment ->
                     Column(
-                        modifier = Modifier.width(120.dp),
+                        modifier = Modifier.width(128.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(120.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .size(128.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         ) {
-                            // Use ClickableZoomableImage for zoom support (JPEG proxy for TIFF)
+                            // ClickableZoomableImage gives zoom support (JPEG proxy for TIFF)
                             ClickableZoomableImage(
                                 imagePath = segment.displayPath() ?: segment.imagePath,
                                 contentDescription = "Frame ${index + 1}",
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
                             )
-
-                            // Frame label overlay
-                            Surface(
+                            StatusChip(
+                                label = segment.frameLabel ?: "Frame ${index + 1}",
+                                containerColor = Color.Black.copy(alpha = 0.6f),
+                                contentColor = Color.White,
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
-                                    .padding(4.dp),
-                                shape = RoundedCornerShape(4.dp),
-                                color = Color.Black.copy(alpha = 0.7f)
-                            ) {
-                                Text(
-                                    text = segment.frameLabel ?: "Frame ${index + 1}",
-                                    fontSize = 10.sp,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-
-                            // Zoom hint overlay (subtle)
-                            Icon(
-                                imageVector = Icons.Default.ZoomIn,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                                    .size(16.dp),
-                                tint = Color.White.copy(alpha = 0.6f)
+                                    .padding(6.dp)
                             )
                         }
 
-                        TextButton(
+                        FilledTonalButton(
                             onClick = { onDiagnoseFrame(segment.displayPath() ?: segment.imagePath) },
                             enabled = !isAnalyzing,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            modifier = Modifier
+                                .padding(top = 8.dp)
+                                .heightIn(min = 40.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp)
                         ) {
-                            Icon(
-                                Icons.Default.Science,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Diagnose", fontSize = 11.sp)
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Diagnose", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }

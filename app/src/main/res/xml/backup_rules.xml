@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
+    <!-- Only shared prefs are backed up; the database (with its local image paths) is not. -->
     <include domain="sharedpref" path="."/>
-    <exclude domain="database" path="leafdoc_database"/>
 </full-backup-content>
