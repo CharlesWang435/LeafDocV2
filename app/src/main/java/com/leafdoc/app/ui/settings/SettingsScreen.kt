@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -22,24 +24,24 @@ fun SettingsScreen(
     onNavigateToAiSettings: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
-    val cameraSettings by viewModel.cameraSettings.collectAsState()
-    val exportSettings by viewModel.exportSettings.collectAsState()
-    val farmerId by viewModel.farmerId.collectAsState()
-    val fieldId by viewModel.fieldId.collectAsState()
-    val farmerIdOptions by viewModel.farmerIdOptions.collectAsState()
-    val fieldIdOptions by viewModel.fieldIdOptions.collectAsState()
-    val treatmentOptions by viewModel.treatmentOptions.collectAsState()
-    val overlapPercentage by viewModel.overlapPercentage.collectAsState()
-    val autoSaveSegments by viewModel.autoSaveSegments.collectAsState()
-    val vibrateOnCapture by viewModel.vibrateOnCapture.collectAsState()
-    val keepScreenOn by viewModel.keepScreenOn.collectAsState()
-    val storageInfo by viewModel.storageInfo.collectAsState()
-    val uiState by viewModel.uiState.collectAsState()
+    val cameraSettings by viewModel.cameraSettings.collectAsStateWithLifecycle()
+    val exportSettings by viewModel.exportSettings.collectAsStateWithLifecycle()
+    val farmerId by viewModel.farmerId.collectAsStateWithLifecycle()
+    val fieldId by viewModel.fieldId.collectAsStateWithLifecycle()
+    val farmerIdOptions by viewModel.farmerIdOptions.collectAsStateWithLifecycle()
+    val fieldIdOptions by viewModel.fieldIdOptions.collectAsStateWithLifecycle()
+    val treatmentOptions by viewModel.treatmentOptions.collectAsStateWithLifecycle()
+    val overlapPercentage by viewModel.overlapPercentage.collectAsStateWithLifecycle()
+    val autoSaveSegments by viewModel.autoSaveSegments.collectAsStateWithLifecycle()
+    val vibrateOnCapture by viewModel.vibrateOnCapture.collectAsStateWithLifecycle()
+    val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
+    val storageInfo by viewModel.storageInfo.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     // Midrib alignment settings
-    val midribAlignmentEnabled by viewModel.midribAlignmentEnabled.collectAsState()
-    val midribSearchTolerance by viewModel.midribSearchTolerance.collectAsState()
-    val midribGuideEnabled by viewModel.midribGuideEnabled.collectAsState()
+    val midribAlignmentEnabled by viewModel.midribAlignmentEnabled.collectAsStateWithLifecycle()
+    val midribSearchTolerance by viewModel.midribSearchTolerance.collectAsStateWithLifecycle()
+    val midribGuideEnabled by viewModel.midribGuideEnabled.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(uiState.message) {
@@ -56,7 +58,7 @@ fun SettingsScreen(
                 title = { Text("Settings") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }
             )
@@ -356,7 +358,7 @@ fun SettingsScreen(
                     StorageInfoRow(label = "Segments", value = info.formatSize(info.segmentsBytes))
                     StorageInfoRow(label = "Stitched Images", value = info.formatSize(info.stitchedBytes))
                     StorageInfoRow(label = "Thumbnails", value = info.formatSize(info.thumbnailBytes))
-                    Divider(modifier = Modifier.padding(vertical = 8.dp))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     StorageInfoRow(label = "Total", value = info.formatSize(info.totalBytes), bold = true)
                 }
 

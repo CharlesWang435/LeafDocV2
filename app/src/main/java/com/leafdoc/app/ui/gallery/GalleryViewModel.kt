@@ -2,11 +2,13 @@ package com.leafdoc.app.ui.gallery
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.leafdoc.app.data.local.SessionWithCover
 import com.leafdoc.app.data.model.DiagnosisStatus
 import com.leafdoc.app.data.model.LeafSession
 import com.leafdoc.app.data.repository.ImageRepository
 import com.leafdoc.app.data.repository.LeafSessionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -20,35 +22,31 @@ class GalleryViewModel @Inject constructor(
     private val _filter = MutableStateFlow(GalleryFilter.ALL)
     val filter: StateFlow<GalleryFilter> = _filter.asStateFlow()
 
-    val sessions: StateFlow<List<LeafSession>> = _filter.flatMapLatest { filter ->
-        when (filter) {
-            GalleryFilter.ALL -> sessionRepository.getAllSessions()
-            GalleryFilter.COMPLETED -> sessionRepository.getCompletedSessions()
-            GalleryFilter.PENDING_DIAGNOSIS -> sessionRepository.getSessionsByDiagnosisStatus(DiagnosisStatus.PENDING)
-            GalleryFilter.DIAGNOSED -> sessionRepository.getSessionsByDiagnosisStatus(DiagnosisStatus.COMPLETED)
-        }
-    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
-
     /**
-     * Maps each session to a cover-image path: the stitched panorama if present,
-     * otherwise the first captured frame (so frames-only sessions still show a thumbnail).
+     * Sessions plus their cover image (stitched panorama, else first frame's proxy) from a single
+     * observable Room query. Starts as [GalleryState.Loading] so the UI shows a skeleton rather
+     * than flashing "No sessions yet" before the first DB emission.
      */
-    val coverImages: StateFlow<Map<String, String>> = sessions
-        .map { list ->
-            list.mapNotNull { s ->
-                val path = s.stitchedImagePath
-                    ?: sessionRepository.getSegmentsBySessionSync(s.id)
-                        .firstOrNull()?.let { seg -> seg.thumbnailPath ?: seg.imagePath }
-                path?.let { s.id to it }
-            }.toMap()
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val state: StateFlow<GalleryState> = _filter.flatMapLatest { filter ->
+        when (filter) {
+            GalleryFilter.ALL -> sessionRepository.getAllSessionsWithCover()
+            GalleryFilter.COMPLETED -> sessionRepository.getCompletedSessionsWithCover()
+            GalleryFilter.PENDING_DIAGNOSIS -> sessionRepository.getSessionsWithCoverByStatus(DiagnosisStatus.PENDING)
+            GalleryFilter.DIAGNOSED -> sessionRepository.getSessionsWithCoverByStatus(DiagnosisStatus.COMPLETED)
         }
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+    }
+        .map<List<SessionWithCover>, GalleryState> { GalleryState.Content(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GalleryState.Loading)
+
+    private val currentSessions: List<LeafSession>
+        get() = (state.value as? GalleryState.Content)?.items?.map { it.session }.orEmpty()
 
     private val _selectedSessions = MutableStateFlow<Set<String>>(emptySet())
     val selectedSessions: StateFlow<Set<String>> = _selectedSessions.asStateFlow()
 
     val isSelectionMode: StateFlow<Boolean> = _selectedSessions.map { it.isNotEmpty() }
-        .stateIn(viewModelScope, SharingStarted.Lazily, false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val _uiState = MutableStateFlow(GalleryUiState())
     val uiState: StateFlow<GalleryUiState> = _uiState.asStateFlow()
@@ -69,7 +67,7 @@ class GalleryViewModel @Inject constructor(
 
     fun selectAll() {
         viewModelScope.launch {
-            _selectedSessions.value = sessions.value.map { it.id }.toSet()
+            _selectedSessions.value = currentSessions.map { it.id }.toSet()
         }
     }
 
@@ -121,6 +119,11 @@ class GalleryViewModel @Inject constructor(
     fun clearError() {
         _uiState.update { it.copy(error = null) }
     }
+}
+
+sealed interface GalleryState {
+    data object Loading : GalleryState
+    data class Content(val items: List<SessionWithCover>) : GalleryState
 }
 
 data class GalleryUiState(

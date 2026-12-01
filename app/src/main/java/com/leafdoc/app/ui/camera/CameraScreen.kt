@@ -22,10 +22,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,7 +40,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
@@ -75,40 +77,40 @@ fun CameraScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
-    val uiState by viewModel.uiState.collectAsState()
-    val cameraSettings by viewModel.cameraSettings.collectAsState()
-    val capturedSegments by viewModel.capturedSegments.collectAsState()
-    val overlapPercentage by viewModel.overlapPercentage.collectAsState()
-    val defaultFarmerId by viewModel.defaultFarmerId.collectAsState()
-    val defaultFieldId by viewModel.defaultFieldId.collectAsState()
-    val cropRect by viewModel.cropRect.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val cameraSettings by viewModel.cameraSettings.collectAsStateWithLifecycle()
+    val capturedSegments by viewModel.capturedSegments.collectAsStateWithLifecycle()
+    val overlapPercentage by viewModel.overlapPercentage.collectAsStateWithLifecycle()
+    val defaultFarmerId by viewModel.defaultFarmerId.collectAsStateWithLifecycle()
+    val defaultFieldId by viewModel.defaultFieldId.collectAsStateWithLifecycle()
+    val cropRect by viewModel.cropRect.collectAsStateWithLifecycle()
 
     // Midrib guide state
-    val midribGuideEnabled by viewModel.midribGuideEnabled.collectAsState()
-    val midribGuidePosition by viewModel.midribGuidePosition.collectAsState()
-    val midribGuideThickness by viewModel.midribGuideThickness.collectAsState()
-    val midribGuideLocked by viewModel.midribGuideLocked.collectAsState()
-    val cropRectLocked by viewModel.cropRectLocked.collectAsState()
-    val cropRectEnabled by viewModel.cropRectEnabled.collectAsState()
-    val midribAlignmentEnabled by viewModel.midribAlignmentEnabled.collectAsState()
+    val midribGuideEnabled by viewModel.midribGuideEnabled.collectAsStateWithLifecycle()
+    val midribGuidePosition by viewModel.midribGuidePosition.collectAsStateWithLifecycle()
+    val midribGuideThickness by viewModel.midribGuideThickness.collectAsStateWithLifecycle()
+    val midribGuideLocked by viewModel.midribGuideLocked.collectAsStateWithLifecycle()
+    val cropRectLocked by viewModel.cropRectLocked.collectAsStateWithLifecycle()
+    val cropRectEnabled by viewModel.cropRectEnabled.collectAsStateWithLifecycle()
+    val midribAlignmentEnabled by viewModel.midribAlignmentEnabled.collectAsStateWithLifecycle()
 
     // Manual alignment state
-    val showManualAlignment by viewModel.showManualAlignment.collectAsState()
-    val alignmentPaths by viewModel.alignmentPaths.collectAsState()
+    val showManualAlignment by viewModel.showManualAlignment.collectAsStateWithLifecycle()
+    val alignmentPaths by viewModel.alignmentPaths.collectAsStateWithLifecycle()
 
     // Simple (fast field) mode state
-    val simpleMode by viewModel.simpleMode.collectAsState()
-    val pendingCapture by viewModel.pendingCapture.collectAsState()
-    val pendingReviewPath by viewModel.pendingReviewPath.collectAsState()
-    val simpleFarmerId by viewModel.simpleFarmerId.collectAsState()
-    val simpleFieldId by viewModel.simpleFieldId.collectAsState()
-    val simpleTreatment by viewModel.simpleTreatment.collectAsState()
-    val simpleLeafNumber by viewModel.simpleLeafNumber.collectAsState()
+    val simpleMode by viewModel.simpleMode.collectAsStateWithLifecycle()
+    val pendingCapture by viewModel.pendingCapture.collectAsStateWithLifecycle()
+    val pendingReviewPath by viewModel.pendingReviewPath.collectAsStateWithLifecycle()
+    val simpleFarmerId by viewModel.simpleFarmerId.collectAsStateWithLifecycle()
+    val simpleFieldId by viewModel.simpleFieldId.collectAsStateWithLifecycle()
+    val simpleTreatment by viewModel.simpleTreatment.collectAsStateWithLifecycle()
+    val simpleLeafNumber by viewModel.simpleLeafNumber.collectAsStateWithLifecycle()
 
     // User-managed pick lists for capture metadata
-    val farmerIdOptions by viewModel.farmerIdOptions.collectAsState()
-    val fieldIdOptions by viewModel.fieldIdOptions.collectAsState()
-    val treatmentOptions by viewModel.treatmentOptions.collectAsState()
+    val farmerIdOptions by viewModel.farmerIdOptions.collectAsStateWithLifecycle()
+    val fieldIdOptions by viewModel.fieldIdOptions.collectAsStateWithLifecycle()
+    val treatmentOptions by viewModel.treatmentOptions.collectAsStateWithLifecycle()
 
     // Pop-out panel state
     var showLockControlsPanel by remember { mutableStateOf(false) }
@@ -125,15 +127,15 @@ fun CameraScreen(
     var showSessionDialog by remember { mutableStateOf(false) }
     var showProControls by remember { mutableStateOf(false) }
 
-    val cameraCapabilities by cameraController?.cameraCapabilities?.collectAsState() ?: remember { mutableStateOf(null) }
-    val cameraState by cameraController?.cameraState?.collectAsState() ?: remember { mutableStateOf(CameraState.Idle) }
-    val histogramData by cameraController?.histogramData?.collectAsState() ?: remember { mutableStateOf(null) }
-    val currentLens by cameraController?.currentLens?.collectAsState() ?: remember { mutableStateOf(null) }
-    val selectedResolution by cameraController?.selectedResolution?.collectAsState() ?: remember { mutableStateOf<android.util.Size?>(null) }
-    val rawEnabled by cameraController?.rawEnabled?.collectAsState() ?: remember { mutableStateOf(false) }
-    val afLocked by cameraController?.afLocked?.collectAsState() ?: remember { mutableStateOf(false) }
-    val zoomRatio by cameraController?.zoomRatio?.collectAsState() ?: remember { mutableStateOf(1f) }
-    val zoomRange by cameraController?.zoomRange?.collectAsState() ?: remember { mutableStateOf(1f to 1f) }
+    val cameraCapabilities by cameraController?.cameraCapabilities?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
+    val cameraState by cameraController?.cameraState?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(CameraState.Idle) }
+    val histogramData by cameraController?.histogramData?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
+    val currentLens by cameraController?.currentLens?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
+    val selectedResolution by cameraController?.selectedResolution?.collectAsStateWithLifecycle() ?: remember { mutableStateOf<android.util.Size?>(null) }
+    val rawEnabled by cameraController?.rawEnabled?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
+    val afLocked by cameraController?.afLocked?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
+    val zoomRatio by cameraController?.zoomRatio?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(1f) }
+    val zoomRange by cameraController?.zoomRange?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(1f to 1f) }
 
     val permissions = rememberMultiplePermissionsState(
         permissions = listOf(
@@ -759,7 +761,7 @@ private fun BottomControls(
                         .background(Color.Black.copy(alpha = 0.5f), CircleShape)
                 ) {
                     Icon(
-                        imageVector = if (sessionActive && segmentCount > 0) Icons.Default.Undo else Icons.Default.Close,
+                        imageVector = if (sessionActive && segmentCount > 0) Icons.AutoMirrored.Filled.Undo else Icons.Default.Close,
                         contentDescription = if (sessionActive && segmentCount > 0) "Delete last" else "Cancel",
                         tint = Color.White
                     )
@@ -1417,7 +1419,7 @@ private fun OptionComboField(
             },
             colors = colors,
             modifier = Modifier
-                .menuAnchor()
+                .menuAnchor(MenuAnchorType.PrimaryEditable)
                 .fillMaxWidth()
         )
         if (options.isNotEmpty()) {

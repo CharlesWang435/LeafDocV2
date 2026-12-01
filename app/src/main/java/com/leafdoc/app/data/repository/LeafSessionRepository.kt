@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.leafdoc.app.data.local.LeafDocDatabase
 import com.leafdoc.app.data.local.LeafSegmentDao
 import com.leafdoc.app.data.local.LeafSessionDao
+import com.leafdoc.app.data.local.SessionWithCover
 import com.leafdoc.app.data.model.DiagnosisStatus
 import com.leafdoc.app.data.model.LeafSegment
 import com.leafdoc.app.data.model.LeafSession
@@ -32,6 +33,21 @@ class LeafSessionRepository @Inject constructor(
 
     fun getSessionsByDiagnosisStatus(status: DiagnosisStatus): Flow<List<LeafSession>> =
         sessionDao.getSessionsByDiagnosisStatus(status)
+
+    fun getAllSessionsWithCover(): Flow<List<SessionWithCover>> =
+        sessionDao.getAllSessionsWithCover()
+
+    fun getCompletedSessionsWithCover(): Flow<List<SessionWithCover>> =
+        sessionDao.getCompletedSessionsWithCover()
+
+    fun getSessionsWithCoverByStatus(status: DiagnosisStatus): Flow<List<SessionWithCover>> =
+        sessionDao.getSessionsWithCoverByStatus(status)
+
+    suspend fun updateDiagnosisStatus(sessionId: String, status: DiagnosisStatus) {
+        sessionDao.updateDiagnosisStatus(sessionId, status)
+    }
+
+    suspend fun resetInterruptedDiagnoses() = sessionDao.resetInterruptedDiagnoses()
 
     suspend fun createSession(
         farmerId: String = "",

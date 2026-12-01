@@ -14,9 +14,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,16 +54,16 @@ fun ResultsScreen(
     viewModel: ResultsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
-    val session by viewModel.session.collectAsState()
-    val segments by viewModel.segments.collectAsState()
-    val diagnosis by viewModel.diagnosis.collectAsState()
-    val exportSettings by viewModel.exportSettings.collectAsState()
-    val uiState by viewModel.uiState.collectAsState()
+    val session by viewModel.session.collectAsStateWithLifecycle()
+    val segments by viewModel.segments.collectAsStateWithLifecycle()
+    val diagnosis by viewModel.diagnosis.collectAsStateWithLifecycle()
+    val exportSettings by viewModel.exportSettings.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     // Alignment editing state
-    val showAlignmentScreen by viewModel.showAlignmentScreen.collectAsState()
-    val alignmentPaths by viewModel.alignmentPaths.collectAsState()
-    val overlapPercentage by viewModel.overlapPercentage.collectAsState()
+    val showAlignmentScreen by viewModel.showAlignmentScreen.collectAsStateWithLifecycle()
+    val alignmentPaths by viewModel.alignmentPaths.collectAsStateWithLifecycle()
+    val overlapPercentage by viewModel.overlapPercentage.collectAsStateWithLifecycle()
 
     var showExportDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
@@ -95,7 +97,7 @@ fun ResultsScreen(
                 title = { Text("Leaf Analysis") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {

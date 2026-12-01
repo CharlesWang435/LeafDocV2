@@ -6,6 +6,8 @@
     <color name="leaf_green_dark">#005005</color>
     <color name="leaf_yellow">#F9A825</color>
     <color name="leaf_brown">#5D4037</color>
+    <!-- Window + splash background (matches the dark Compose surface #10140F) -->
+    <color name="leaf_window_dark">#10140F</color>
 
     <!-- Primary Colors -->
     <color name="primary">#2E7D32</color>

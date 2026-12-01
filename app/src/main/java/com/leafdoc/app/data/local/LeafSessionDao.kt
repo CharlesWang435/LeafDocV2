@@ -5,6 +5,16 @@ import com.leafdoc.app.data.model.DiagnosisStatus
 import com.leafdoc.app.data.model.LeafSession
 import kotlinx.coroutines.flow.Flow
 
+private const val COVER_SQL =
+    "COALESCE(s.stitchedImagePath, (SELECT COALESCE(g.thumbnailPath, g.imagePath) " +
+        "FROM leaf_segments g WHERE g.sessionId = s.id ORDER BY g.segmentIndex ASC LIMIT 1))"
+
+/** Query projection (not an entity — no schema change). */
+data class SessionWithCover(
+    @Embedded val session: LeafSession,
+    val coverPath: String?
+)
+
 @Dao
 interface LeafSessionDao {
     @Query("SELECT * FROM leaf_sessions ORDER BY createdAt DESC")
@@ -58,6 +68,41 @@ interface LeafSessionDao {
 
     @Query("UPDATE leaf_sessions SET segmentCount = segmentCount + 1, updatedAt = :timestamp WHERE id = :sessionId")
     suspend fun incrementSegmentCount(sessionId: String, timestamp: Long = System.currentTimeMillis())
+
+    /**
+     * Updates only the status, leaving any earlier diagnosisResult intact — so a re-analysis
+     * that fails never wipes a previous successful diagnosis.
+     */
+    @Query("UPDATE leaf_sessions SET diagnosisStatus = :status, updatedAt = :timestamp WHERE id = :sessionId")
+    suspend fun updateDiagnosisStatus(
+        sessionId: String,
+        status: DiagnosisStatus,
+        timestamp: Long = System.currentTimeMillis()
+    )
+
+    /**
+     * Startup recovery: an analysis interrupted by process death leaves UPLOADING/PROCESSING
+     * forever. Reset to COMPLETED when a previous result exists, otherwise to PENDING.
+     */
+    @Query(
+        "UPDATE leaf_sessions SET diagnosisStatus = CASE WHEN diagnosisResult IS NULL " +
+            "THEN 'PENDING' ELSE 'COMPLETED' END " +
+            "WHERE diagnosisStatus IN ('UPLOADING', 'PROCESSING')"
+    )
+    suspend fun resetInterruptedDiagnoses()
+
+    // ---- Gallery: sessions with their cover image in ONE observable query (no N+1) ----
+    // Cover precedence matches the old per-session lookup: stitched panorama, else the first
+    // frame's thumbnail (the JPEG proxy for TIFF/RAW), else the first frame's image.
+
+    @Query("SELECT s.*, $COVER_SQL AS coverPath FROM leaf_sessions s ORDER BY s.createdAt DESC")
+    fun getAllSessionsWithCover(): Flow<List<SessionWithCover>>
+
+    @Query("SELECT s.*, $COVER_SQL AS coverPath FROM leaf_sessions s WHERE s.isComplete = 1 ORDER BY s.createdAt DESC")
+    fun getCompletedSessionsWithCover(): Flow<List<SessionWithCover>>
+
+    @Query("SELECT s.*, $COVER_SQL AS coverPath FROM leaf_sessions s WHERE s.diagnosisStatus = :status ORDER BY s.createdAt DESC")
+    fun getSessionsWithCoverByStatus(status: DiagnosisStatus): Flow<List<SessionWithCover>>
 
     @Query("SELECT COUNT(*) FROM leaf_sessions")
     suspend fun getTotalSessionCount(): Int
