@@ -9,8 +9,11 @@ import com.leafdoc.app.data.repository.DiagnosisRepository
 import com.leafdoc.app.data.repository.ImageRepository
 import com.leafdoc.app.data.repository.LeafSessionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /**
@@ -41,6 +44,23 @@ class ResultsViewModel @Inject constructor(
             } else null
         }
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    /**
+     * Mean color (ARGB) of the photo inside each marked area, in the order of
+     * [DiagnosisDisplay.symptomRegions]. Measured from the image on the phone, not reported by the model.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val regionColors: StateFlow<List<Int>> = combine(diagnosis, segments) { d, segs -> d to segs.firstOrNull() }
+        .mapLatest { (d, seg) ->
+            if (d == null || seg == null || d.symptomRegions.isEmpty()) emptyList()
+            else withContext(Dispatchers.IO) {
+                val path = seg.imagePath.takeIf { p ->
+                    p.lowercase().let { it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".png") }
+                } ?: seg.thumbnailPath ?: seg.imagePath
+                RegionColorSampler.meanColors(path, d.symptomRegions.map { it.box })
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private val _uiState = MutableStateFlow(ResultsUiState())
     val uiState: StateFlow<ResultsUiState> = _uiState.asStateFlow()

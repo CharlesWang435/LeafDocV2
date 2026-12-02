@@ -51,6 +51,7 @@ fun ResultsScreen(
     val session by viewModel.session.collectAsStateWithLifecycle()
     val segments by viewModel.segments.collectAsStateWithLifecycle()
     val diagnosis by viewModel.diagnosis.collectAsStateWithLifecycle()
+    val regionColors by viewModel.regionColors.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -168,7 +169,7 @@ fun ResultsScreen(
 
             when {
                 analyzing -> AnalyzingPlaceholder()
-                diagnosis != null -> DiagnosisCard(diagnosis!!)
+                diagnosis != null -> DiagnosisCard(diagnosis!!, regionColors)
                 sess?.diagnosisStatus == DiagnosisStatus.COMPLETED -> NoticeCard(
                     "This capture has a diagnosis in an older format that this build cannot show. Run it again to get a new one."
                 )
@@ -327,88 +328,289 @@ private fun AnalyzingPlaceholder() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DiagnosisCard(d: DiagnosisDisplay) {
+private fun DiagnosisCard(d: DiagnosisDisplay, regionColors: List<Int>) {
     val c = MaterialTheme.statusColors
-    val (container, content) = when (d.category) {
-        "healthy" -> c.healthyContainer to c.onHealthyContainer
-        DiagnosisLabels.INSUFFICIENT_EVIDENCE -> c.pendingContainer to c.onPendingContainer
-        DiagnosisLabels.UNPARSEABLE -> c.issueContainer to c.onIssueContainer
-        else -> c.warningContainer to c.onWarningContainer
+    val (container, content, icon) = when (d.category) {
+        "healthy" -> Triple(c.healthyContainer, c.onHealthyContainer, Icons.Default.CheckCircle)
+        DiagnosisLabels.INSUFFICIENT_EVIDENCE -> Triple(c.pendingContainer, c.onPendingContainer, Icons.Default.HelpOutline)
+        DiagnosisLabels.UNPARSEABLE -> Triple(c.issueContainer, c.onIssueContainer, Icons.Default.ErrorOutline)
+        "disease" -> Triple(c.issueContainer, c.onIssueContainer, Icons.Default.Coronavirus)
+        else -> Triple(c.warningContainer, c.onWarningContainer, Icons.Default.Warning)
     }
-    var showRaw by remember(d.analyzedAt) { mutableStateOf(d.parseError != null) }
+    var showDetails by remember(d.analyzedAt) { mutableStateOf(d.parseError != null) }
 
     ElevatedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Assessment", style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            StatusChip(label = DiagnosisLabels.category(d.category), containerColor = container, contentColor = content)
-            d.specificCondition?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        // ---- Headline: category on its own color ----
+        Surface(color = container, contentColor = content, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(36.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("AI assessment", style = MaterialTheme.typography.labelMedium)
+                    Text(DiagnosisLabels.category(d.category), style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold)
+                    d.specificCondition?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
             }
+        }
 
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (d.parseError != null) {
                 Text("The model's reply could not be read as the expected JSON (${d.parseError}). " +
-                    "The reply is shown verbatim below.", style = MaterialTheme.typography.bodyMedium)
+                    "The reply is shown verbatim under Details.", style = MaterialTheme.typography.bodyMedium)
             } else {
-                LabeledRow("Nitrogen (visual)", DiagnosisLabels.nitrogen(d.nitrogenStatus))
-                LabeledRow("Confidence", DiagnosisLabels.confidence(d.confidence))
-                LabeledRow("Image quality", DiagnosisLabels.imageQuality(d.imageQuality))
-                d.imageQualityNotes?.takeIf { it.isNotBlank() }?.let { BodyBlock(null, it) }
-                d.visualFeatures?.let { f ->
-                    HorizontalDivider()
-                    Text("Visual features", style = MaterialTheme.typography.labelLarge)
-                    f.leafColor?.let { LabeledRow("Leaf color", it) }
-                    f.chlorosisPattern?.let { LabeledRow("Yellowing pattern", DiagnosisLabels.chlorosisPattern(it)) }
-                    f.chlorosisLocation?.let { LabeledRow("Where", it) }
-                    f.lesions?.let { LabeledRow("Lesions", DiagnosisLabels.presence(it)) }
-                    f.lesionDescription?.let { BodyBlock(null, it) }
-                    f.necrosis?.let { LabeledRow("Dead tissue", DiagnosisLabels.presence(it)) }
-                    f.affectedAreaPercent?.let { LabeledRow("Affected area (visual estimate)", "~$it%") }
+                NitrogenScale(d.nitrogenStatus)
+                ConfidenceMeter(d.confidence)
+                d.visualFeatures?.affectedAreaPercent?.let { AffectedAreaBar(it) }
+
+                // Quick-read chips
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QualityChip(d.imageQuality)
+                    d.visualFeatures?.chlorosisPattern?.let {
+                        FactChip("Yellowing", DiagnosisLabels.chlorosisPattern(it), if (it == "none") Tone.Good else Tone.Warn)
+                    }
+                    d.visualFeatures?.lesions?.let {
+                        FactChip("Lesions", DiagnosisLabels.presence(it), presenceTone(it))
+                    }
+                    d.visualFeatures?.necrosis?.let {
+                        FactChip("Dead tissue", DiagnosisLabels.presence(it), presenceTone(it))
+                    }
                 }
-                if (d.symptomRegions.isNotEmpty()) {
-                    BodyBlock("Marked areas", d.symptomRegions.mapIndexed { i, r -> "${i + 1}. ${r.label}" }
-                        .joinToString("\n"))
-                }
-                d.observations?.takeIf { it.isNotBlank() }?.let { BodyBlock("Observations", it) }
-                d.reasoning?.takeIf { it.isNotBlank() }?.let { BodyBlock("Reasoning", it) }
+
+                if (d.symptomRegions.isNotEmpty()) MarkedAreasLegend(d.symptomRegions, regionColors)
+
                 if (d.alternatives.isNotEmpty()) {
-                    BodyBlock("Alternatives considered", d.alternatives.joinToString("\n") { alt ->
-                        "• " + DiagnosisLabels.category(alt.category) + (alt.why?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")
-                    })
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Also considered", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            d.alternatives.forEach { alt ->
+                                SuggestionChip(onClick = {}, label = { Text(DiagnosisLabels.category(alt.category)) })
+                            }
+                        }
+                    }
                 }
-                d.wouldHelp?.takeIf { it.isNotBlank() }?.let { BodyBlock("Would help", it) }
             }
 
+            // ---- Everything long goes behind "Show details" ----
             HorizontalDivider()
-            Text(
-                "${d.modelId} · ${d.promptVersion} · ${ImagingMethod.fromName(d.imagingMethod).displayName} · " +
-                    dateFormat.format(Date(d.analyzedAt)),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            d.recordFileName?.let {
-                Text("Record: $it", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            TextButton(onClick = { showRaw = !showRaw }, contentPadding = PaddingValues(0.dp)) {
-                Icon(if (showRaw) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+            TextButton(onClick = { showDetails = !showDetails }, contentPadding = PaddingValues(0.dp)) {
+                Icon(if (showDetails) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
                 Spacer(Modifier.width(4.dp))
-                Text(if (showRaw) "Hide raw model output" else "Show raw model output")
+                Text(if (showDetails) "Hide details" else "Show details: observations, reasoning, raw output")
             }
-            AnimatedVisibility(showRaw) {
-                SelectionContainer {
+            AnimatedVisibility(showDetails) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    d.observations?.takeIf { it.isNotBlank() }?.let { BodyBlock("Observations", it) }
+                    d.reasoning?.takeIf { it.isNotBlank() }?.let { BodyBlock("Reasoning", it) }
+                    d.visualFeatures?.let { f ->
+                        f.leafColor?.let { BodyBlock("Leaf color", it) }
+                        f.chlorosisLocation?.let { BodyBlock("Where the yellowing is", it) }
+                        f.lesionDescription?.let { BodyBlock("Lesions", it) }
+                    }
+                    d.imageQualityNotes?.takeIf { it.isNotBlank() }?.let { BodyBlock("Image quality notes", it) }
+                    if (d.alternatives.any { !it.why.isNullOrBlank() }) {
+                        BodyBlock("Why the alternatives", d.alternatives.joinToString("\n") { alt ->
+                            "• " + DiagnosisLabels.category(alt.category) + (alt.why?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")
+                        })
+                    }
+                    d.wouldHelp?.takeIf { it.isNotBlank() }?.let { BodyBlock("What would help", it) }
                     Text(
-                        d.rawModelOutput.ifBlank { "(empty reply)" },
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp))
-                            .padding(8.dp)
+                        "${d.modelId} · ${d.promptVersion} · ${ImagingMethod.fromName(d.imagingMethod).displayName} · " +
+                            dateFormat.format(Date(d.analyzedAt)) + (d.recordFileName?.let { "\nRecord: $it" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Text("Raw model output", style = MaterialTheme.typography.labelLarge)
+                    SelectionContainer {
+                        Text(
+                            d.rawModelOutput.ifBlank { "(empty reply)" },
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp))
+                                .padding(8.dp)
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+private enum class Tone { Good, Warn, Bad, Neutral }
+
+@Composable
+private fun toneColors(t: Tone): Pair<Color, Color> {
+    val c = MaterialTheme.statusColors
+    return when (t) {
+        Tone.Good -> c.healthyContainer to c.onHealthyContainer
+        Tone.Warn -> c.warningContainer to c.onWarningContainer
+        Tone.Bad -> c.issueContainer to c.onIssueContainer
+        Tone.Neutral -> c.pendingContainer to c.onPendingContainer
+    }
+}
+
+private fun presenceTone(v: String) = when (v) {
+    "none" -> Tone.Good
+    "present" -> Tone.Bad
+    else -> Tone.Neutral
+}
+
+/** Adequate → Mild → Severe as a three-step scale; the model's answer is the filled step. */
+@Composable
+private fun NitrogenScale(status: String) {
+    val c = MaterialTheme.statusColors
+    val steps = listOf(
+        Triple("adequate", "Adequate", c.healthy),
+        Triple("mild_deficiency", "Mild", c.warning),
+        Triple("severe_deficiency", "Severe", c.issue)
+    )
+    val unknown = steps.none { it.first == status }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Nitrogen status (visual)", style = MaterialTheme.typography.labelLarge)
+            Text(DiagnosisLabels.nitrogen(status), style = MaterialTheme.typography.labelLarge,
+                color = if (unknown) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            steps.forEach { (key, label, color) ->
+                val selected = key == status
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(if (selected) 14.dp else 8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(
+                                when {
+                                    selected -> color
+                                    unknown -> MaterialTheme.colorScheme.surfaceContainerHighest
+                                    else -> color.copy(alpha = 0.22f)
+                                }
+                            )
+                    )
+                    Text(label, style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        if (unknown) {
+            Text("The model could not judge nitrogen from this image.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Low / medium / high as 1–3 filled bars. A coarse label, not a probability. */
+@Composable
+private fun ConfidenceMeter(confidence: String) {
+    val filled = when (confidence) { "low" -> 1; "medium" -> 2; "high" -> 3; else -> 0 }
+    val color = MaterialTheme.statusColors.info
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Confidence", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
+            (1..3).forEach { i ->
+                Box(
+                    Modifier
+                        .width(10.dp)
+                        .height((6 + i * 5).dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (i <= filled) color else MaterialTheme.colorScheme.surfaceContainerHighest)
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(DiagnosisLabels.confidence(confidence).ifBlank { "-" }, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** The model's visual estimate of the share of visible leaf tissue with symptoms. */
+@Composable
+private fun AffectedAreaBar(percent: Int) {
+    val c = MaterialTheme.statusColors
+    val color = when {
+        percent < 10 -> c.healthy
+        percent < 35 -> c.warning
+        else -> c.issue
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Affected leaf area (model's estimate)", style = MaterialTheme.typography.labelLarge)
+            Text("$percent%", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(percent.coerceIn(0, 100) / 100f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(color)
+            )
+        }
+    }
+}
+
+@Composable
+private fun QualityChip(quality: String) {
+    val tone = when (quality) { "good" -> Tone.Good; "limited" -> Tone.Warn; "unusable" -> Tone.Bad; else -> Tone.Neutral }
+    FactChip("Image", DiagnosisLabels.imageQuality(quality).ifBlank { "-" }, tone)
+}
+
+@Composable
+private fun FactChip(label: String, value: String, tone: Tone) {
+    val (bg, fg) = toneColors(tone)
+    Surface(color = bg, contentColor = fg, shape = RoundedCornerShape(8.dp)) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall)
+            Text(value, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** Numbered like the boxes on the photo, each with the photo's mean color inside that box. */
+@Composable
+private fun MarkedAreasLegend(regions: List<SymptomRegion>, colors: List<Int>) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Marked areas", style = MaterialTheme.typography.labelLarge)
+        regions.forEachIndexed { i, r ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(22.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(MarkColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("${i + 1}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(8.dp))
+                colors.getOrNull(i)?.let { argb ->
+                    Box(
+                        Modifier
+                            .size(22.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(argb))
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(r.label.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (colors.isNotEmpty()) {
+            Text("Color swatch = the photo's average color inside each box.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
