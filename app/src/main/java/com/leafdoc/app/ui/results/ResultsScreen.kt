@@ -86,6 +86,7 @@ fun ResultsScreen(
     var showExportDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var showReanalyzeDialog by remember { mutableStateOf(false) }
+    var showDetailsSheet by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -130,11 +131,37 @@ fun ResultsScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.shareImage() }) {
-                        Icon(Icons.Default.Share, contentDescription = "Share")
+                    IconButton(
+                        onClick = { showExportDialog = true },
+                        enabled = session != null && !uiState.isExporting
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = "Export")
                     }
-                    IconButton(onClick = { showDeleteConfirmation = true }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete session")
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "More options")
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Share") },
+                                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                                onClick = { menuOpen = false; viewModel.shareImage() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Session details") },
+                                leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                                onClick = { menuOpen = false; showDetailsSheet = true }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Delete session", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                },
+                                onClick = { menuOpen = false; showDeleteConfirmation = true }
+                            )
+                        }
                     }
                 }
             )
@@ -173,6 +200,19 @@ fun ResultsScreen(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                // Export progress (export is started from the top bar).
+                if (uiState.isExporting) {
+                    val progress = uiState.exportProgress
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress.first.toFloat() / progress.second },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+
                 // Hero image — falls back to the first frame (its displayable proxy) when
                 // there's no stitched image.
                 val mainImagePath = current.stitchedImagePath ?: segments.firstOrNull()?.displayPath()
@@ -184,6 +224,9 @@ fun ResultsScreen(
                         .fillMaxWidth()
                         .aspectRatio(1.4f)
                 )
+
+                // One-line context; the full details are in ⋮ → Session details.
+                SessionSummaryLine(session = current, onClick = { showDetailsSheet = true })
 
                 DiagnosisCard(
                     session = current,
@@ -210,18 +253,6 @@ fun ResultsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-
-                SessionInfoCard(session = current, modifier = Modifier.fillMaxWidth())
-
-                ExportCard(
-                    session = current,
-                    segments = segments,
-                    settings = exportSettings,
-                    uiState = uiState,
-                    onExportClick = { showExportDialog = true },
-                    onShareClick = { viewModel.shareMultipleImages() },
-                    modifier = Modifier.fillMaxWidth()
-                )
 
                 Spacer(modifier = Modifier.height(24.dp))
             }
@@ -315,9 +346,58 @@ fun ResultsScreen(
     }
     LaunchedEffect(uiState.message) {
         uiState.message?.let {
-            snackbarHostState.showSnackbar(it)
+            // After a bulk export, offer Share right in the snackbar.
+            val offerShare = uiState.exportedUris.isNotEmpty() && it.startsWith("Exported")
+            val result = snackbarHostState.showSnackbar(
+                message = it,
+                actionLabel = if (offerShare) "Share" else null,
+                duration = if (offerShare) SnackbarDuration.Long else SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) viewModel.shareMultipleImages()
             viewModel.clearMessage()
         }
+    }
+
+    if (showDetailsSheet && session != null) {
+        ModalBottomSheet(onDismissRequest = { showDetailsSheet = false }) {
+            SessionInfoCard(
+                session = session!!,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SessionSummaryLine(session: LeafSession, onClick: () -> Unit) {
+    val dateFormat = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+    val parts = listOf(dateFormat.format(Date(session.createdAt)), session.farmerId, session.fieldId, session.treatment)
+        .filter { it.isNotBlank() }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = 4.dp)
+    ) {
+        Text(
+            text = parts.joinToString("  ·  "),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            Icons.Default.ChevronRight,
+            contentDescription = "Session details",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
@@ -821,124 +901,6 @@ private fun IndividualFramesCard(
                             Text("Diagnose", style = MaterialTheme.typography.labelLarge)
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExportCard(
-    session: LeafSession,
-    segments: List<LeafSegment>,
-    settings: ExportSettings,
-    uiState: ResultsUiState,
-    onExportClick: () -> Unit,
-    onShareClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(modifier = modifier) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Export",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Format",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = settings.format.displayName,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Un-stitched sessions default to exporting individual frames.
-            val effectiveMode = if (session.stitchedImagePath == null)
-                ExportMode.FRAMES_ONLY else settings.exportMode
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Export Mode",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = effectiveMode.displayName,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
-            if (effectiveMode != ExportMode.STITCHED_ONLY && segments.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Frames: ${segments.size}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Progress indicator
-            if (uiState.isExporting && uiState.exportProgress != null) {
-                val (current, total) = uiState.exportProgress
-                LinearProgressIndicator(
-                    progress = { current.toFloat() / total },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Exporting frame $current of $total...",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            // Share button for the most recent export (independent of the transient message)
-            if (uiState.exportedUris.isNotEmpty()) {
-                Button(
-                    onClick = onShareClick,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Share, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Share ${uiState.exportedUris.size} Image${if (uiState.exportedUris.size != 1) "s" else ""}")
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
-            // Export button
-            Button(
-                onClick = onExportClick,
-                enabled = !uiState.isExporting,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (uiState.isExporting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Exporting...")
-                } else {
-                    Icon(Icons.Default.Download, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Export Images")
                 }
             }
         }

@@ -171,9 +171,8 @@ private fun CameraScreenContent(
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var previewWidth by remember { mutableStateOf(0) }
     var previewHeight by remember { mutableStateOf(0) }
-    var showControls by remember { mutableStateOf(false) }
-    var showSessionDialog by remember { mutableStateOf(false) }
     var showProControls by remember { mutableStateOf(false) }
+    var detailsExpanded by remember { mutableStateOf(false) }
 
     val cameraCapabilities by cameraController?.cameraCapabilities?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
     val cameraState by cameraController?.cameraState?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(CameraState.Idle) }
@@ -207,11 +206,15 @@ private fun CameraScreenContent(
     val shutterFlash = remember { Animatable(0f) }
     var showDiscardDialog by remember { mutableStateOf(false) }
 
-    // System Back unwinds the capture flow step by step instead of leaving the app mid-session.
-    BackHandler(enabled = simpleMode || uiState.sessionActive) {
+    // System Back closes open panels, then unwinds the capture flow, before leaving the app.
+    val anyPanelOpen = showProControls || showFocusPanel || showLockControlsPanel || detailsExpanded
+    BackHandler(enabled = anyPanelOpen || (simpleMode && pendingCapture != null) || uiState.sessionActive) {
         when {
+            anyPanelOpen -> {
+                showProControls = false; showFocusPanel = false
+                showLockControlsPanel = false; detailsExpanded = false
+            }
             simpleMode && pendingCapture != null -> viewModel.retakeSimple()
-            simpleMode -> viewModel.exitSimpleMode()
             uiState.segmentCount > 0 -> showDiscardDialog = true
             else -> viewModel.cancelSession()
         }
@@ -334,40 +337,84 @@ private fun CameraScreenContent(
                 )
             }
 
-            // Top Bar with pop-out trigger/panel in center and lens selector
+            // Top bar: Overview and Settings only (plus the frame count during a session).
+            // Everything else lives in the camera-controls panel behind the bottom-right button.
             TopBar(
                 sessionActive = uiState.sessionActive,
-                currentLens = currentLens,
-                zoomRatio = zoomRatio,
-                zoomRange = zoomRange,
-                onZoomSelected = { z -> cameraController?.setZoom(z) },
-                selectedResolution = selectedResolution,
-                onResolutionSelected = { size -> cameraController?.selectResolution(size) },
-                rawSupported = currentLens?.rawSize != null,
-                rawEnabled = rawEnabled,
-                onToggleRaw = { cameraController?.setRawEnabled(!rawEnabled) },
-                focusActive = showFocusPanel || cameraSettings.focusMode != FocusMode.CONTINUOUS || afLocked,
-                onToggleFocus = { showFocusPanel = !showFocusPanel },
                 segmentCount = uiState.segmentCount,
                 onSettingsClick = onNavigateToSettings,
                 onDashboardClick = onNavigateToDashboard,
-                showLockControlsPanel = showLockControlsPanel,
-                onToggleLockControlsPanel = { showLockControlsPanel = !showLockControlsPanel },
-                cropRectEnabled = cropRectEnabled,
-                cropRectLocked = cropRectLocked,
-                midribGuideLocked = midribGuideLocked,
-                midribGuideEnabled = midribGuideEnabled,
-                midribAlignmentEnabled = midribAlignmentEnabled,
-                onToggleCropEnabled = { viewModel.toggleCropRectEnabled() },
-                onToggleCropLock = { viewModel.toggleCropRectLocked() },
-                onToggleMidribLock = { viewModel.toggleMidribGuideLocked() },
-                onToggleMidribGuide = { viewModel.toggleMidribGuideEnabled() },
-                onToggleMidribAlignment = { viewModel.toggleMidribAlignment() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(16.dp)
             )
+
+            // Capture details (farmer / field / treatment / leaf): a compact chip that expands
+            // into the editable fields. Hidden during a multi-frame session (details are fixed).
+            if (!uiState.sessionActive && pendingCapture == null && !showLockControlsPanel) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 20.dp, start = 72.dp, end = 72.dp)
+                ) {
+                    CaptureDetailsChip(
+                        farmerId = simpleFarmerId,
+                        fieldId = simpleFieldId,
+                        treatment = simpleTreatment,
+                        leafNumber = simpleLeafNumber,
+                        expanded = detailsExpanded,
+                        onClick = { detailsExpanded = !detailsExpanded }
+                    )
+                }
+                AnimatedVisibility(
+                    visible = detailsExpanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 72.dp, start = 12.dp, end = 12.dp)
+                ) {
+                    SimpleMetadataBar(
+                        farmerId = simpleFarmerId,
+                        fieldId = simpleFieldId,
+                        treatment = simpleTreatment,
+                        leafNumber = simpleLeafNumber,
+                        farmerOptions = farmerIdOptions,
+                        fieldOptions = fieldIdOptions,
+                        treatmentOptions = treatmentOptions,
+                        onFarmerIdChange = { viewModel.setSimpleFarmerId(it) },
+                        onFieldIdChange = { viewModel.setSimpleFieldId(it) },
+                        onTreatmentChange = { viewModel.setSimpleTreatment(it) },
+                        onLeafNumberChange = { viewModel.setSimpleLeafNumber(it) },
+                        onDone = { detailsExpanded = false }
+                    )
+                }
+            }
+
+            // Crop / midrib overlay tools, opened from the camera-controls panel.
+            if (showLockControlsPanel && !uiState.sessionActive) {
+                HorizontalLockControlsPanel(
+                    cropRectEnabled = cropRectEnabled,
+                    cropRectLocked = cropRectLocked,
+                    midribGuideLocked = midribGuideLocked,
+                    midribGuideEnabled = midribGuideEnabled,
+                    midribAlignmentEnabled = midribAlignmentEnabled,
+                    onToggleCropEnabled = { viewModel.toggleCropRectEnabled() },
+                    onToggleCropLock = { viewModel.toggleCropRectLocked() },
+                    onToggleMidribLock = { viewModel.toggleMidribGuideLocked() },
+                    onToggleMidribGuide = { viewModel.toggleMidribGuideEnabled() },
+                    onToggleMidribAlignment = { viewModel.toggleMidribAlignment() },
+                    onClose = { showLockControlsPanel = false },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 68.dp)
+                )
+            }
 
             // Histogram — collected inside its own composable so frame-rate histogram updates
             // recompose only this box, not the whole camera screen.
@@ -378,7 +425,7 @@ private fun CameraScreenContent(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .statusBarsPadding()
-                            .padding(top = 72.dp, end = 16.dp)
+                            .padding(top = 124.dp, end = 16.dp)
                             .size(120.dp, 60.dp)
                     )
                 }
@@ -392,8 +439,22 @@ private fun CameraScreenContent(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 100.dp) // Above the capture button
+                    .padding(bottom = 116.dp) // Above the capture button
             ) {
+              Column {
+                // Camera options that used to crowd the top bar.
+                CameraOptionsRow(
+                    lensSizes = currentLens?.stillSizes ?: emptyList(),
+                    selectedResolution = selectedResolution,
+                    onResolutionSelected = { size -> cameraController?.selectResolution(size) },
+                    rawSupported = currentLens?.rawSize != null,
+                    rawEnabled = rawEnabled,
+                    onToggleRaw = { cameraController?.setRawEnabled(!rawEnabled) },
+                    focusActive = cameraSettings.focusMode != FocusMode.CONTINUOUS || afLocked,
+                    onFocusClick = { showProControls = false; showFocusPanel = true },
+                    overlaysEnabled = !uiState.sessionActive,
+                    onOverlaysClick = { showProControls = false; showLockControlsPanel = true }
+                )
                 ProControlsPanel(
                     settings = cameraSettings,
                     capabilities = cameraCapabilities,
@@ -405,6 +466,7 @@ private fun CameraScreenContent(
                     onFlashChange = { viewModel.updateFlashMode(it) },
                     onClose = { showProControls = false }
                 )
+              }
             }
 
             // Bottom Controls
@@ -416,18 +478,25 @@ private fun CameraScreenContent(
                 isStitching = uiState.isStitching,
                 cameraState = cameraState,
                 lastThumbnail = uiState.lastCapturedThumbnail,
+                showExtras = !showProControls && !showFocusPanel && pendingCapture == null,
+                zoomRatio = zoomRatio,
+                zoomRange = zoomRange,
+                onZoomSelected = { z -> cameraController?.setZoom(z) },
+                onModeChange = { single -> viewModel.setSingleMode(single) },
                 onGalleryClick = onNavigateToGallery,
-                onStartSession = { showSessionDialog = true },
                 onCapture = {
                     // Ignore taps while a capture is already running — overlapping captures
                     // collide on the camera device and black out the preview.
                     if (cameraState != CameraState.Capturing) {
+                        detailsExpanded = false
                         scope.launch {
                             shutterFlash.snapTo(0.55f)
                             shutterFlash.animateTo(0f, tween(220))
                         }
                         scope.launch {
                             try {
+                                // Multi-frame: the first shot starts the session.
+                                if (!simpleMode && !viewModel.ensureSessionStarted()) return@launch
                                 cameraController?.captureImage()?.let { image ->
                                     haptics.confirm()
                                     if (simpleMode) viewModel.onSimpleCaptured(image)
@@ -443,9 +512,12 @@ private fun CameraScreenContent(
                     }
                 },
                 onFinishSession = { viewModel.finishSessionFramesOnly() },
-                onCancelSession = { if (simpleMode) viewModel.exitSimpleMode() else viewModel.cancelSession() },
+                onCancelSession = { viewModel.cancelSession() },
                 onDeleteLast = { viewModel.deleteLastSegment() },
-                onToggleControls = { showProControls = !showProControls },
+                onToggleControls = {
+                    showFocusPanel = false
+                    showProControls = !showProControls
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -453,34 +525,13 @@ private fun CameraScreenContent(
             )
 
             // Captured Segments Strip (hidden while the focus panel is open to avoid overlap)
-            if (capturedSegments.isNotEmpty() && !showFocusPanel) {
+            if (capturedSegments.isNotEmpty() && !showFocusPanel && !showProControls) {
                 SegmentsStrip(
                     segments = capturedSegments,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .navigationBarsPadding()
-                        .padding(start = 16.dp, bottom = 140.dp)
-                )
-            }
-
-            // Simple-mode metadata bar (always-visible, editable)
-            if (simpleMode) {
-                SimpleMetadataBar(
-                    farmerId = simpleFarmerId,
-                    fieldId = simpleFieldId,
-                    treatment = simpleTreatment,
-                    leafNumber = simpleLeafNumber,
-                    farmerOptions = farmerIdOptions,
-                    fieldOptions = fieldIdOptions,
-                    treatmentOptions = treatmentOptions,
-                    onFarmerIdChange = { viewModel.setSimpleFarmerId(it) },
-                    onFieldIdChange = { viewModel.setSimpleFieldId(it) },
-                    onTreatmentChange = { viewModel.setSimpleTreatment(it) },
-                    onLeafNumberChange = { viewModel.setSimpleLeafNumber(it) },
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = 64.dp, start = 12.dp, end = 12.dp)
+                        .padding(start = 16.dp, bottom = 176.dp)
                 )
             }
 
@@ -540,7 +591,7 @@ private fun CameraScreenContent(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = if (simpleMode) 224.dp else 72.dp, start = 16.dp, end = 16.dp)
+                    .padding(top = if (detailsExpanded) 300.dp else 72.dp, start = 16.dp, end = 16.dp)
             ) {
                 StatusMessage(message = lastMessage.orEmpty())
             }
@@ -554,7 +605,7 @@ private fun CameraScreenContent(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = if (simpleMode) 224.dp else 72.dp, start = 16.dp, end = 16.dp)
+                    .padding(top = if (detailsExpanded) 300.dp else 72.dp, start = 16.dp, end = 16.dp)
             ) {
                 StatusMessage(
                     message = lastError.orEmpty(),
@@ -600,26 +651,6 @@ private fun CameraScreenContent(
                 onRequestPermissions = { permissions.launchMultiplePermissionRequest() }
             )
         }
-    }
-
-    // Session Start Dialog
-    if (showSessionDialog) {
-        SessionStartDialog(
-            defaultFarmerId = defaultFarmerId,
-            defaultFieldId = defaultFieldId,
-            farmerOptions = farmerIdOptions,
-            fieldOptions = fieldIdOptions,
-            treatmentOptions = treatmentOptions,
-            onDismiss = { showSessionDialog = false },
-            onConfirm = { type, farmerId, fieldId, treatment, leafNumber ->
-                if (type == SessionType.SIMPLE) {
-                    viewModel.startSimpleMode(farmerId, fieldId, treatment, leafNumber)
-                } else {
-                    viewModel.startNewSession(farmerId, fieldId, treatment, leafNumber)
-                }
-                showSessionDialog = false
-            }
-        )
     }
 
     if (showDiscardDialog) {
@@ -676,34 +707,10 @@ private fun TopBar(
     segmentCount: Int,
     onSettingsClick: () -> Unit,
     onDashboardClick: () -> Unit,
-    currentLens: LensInfo?,
-    zoomRatio: Float,
-    zoomRange: Pair<Float, Float>,
-    onZoomSelected: (Float) -> Unit,
-    selectedResolution: android.util.Size?,
-    onResolutionSelected: (android.util.Size?) -> Unit,
-    rawSupported: Boolean,
-    rawEnabled: Boolean,
-    onToggleRaw: () -> Unit,
-    focusActive: Boolean,
-    onToggleFocus: () -> Unit,
-    showLockControlsPanel: Boolean,
-    onToggleLockControlsPanel: () -> Unit,
-    cropRectEnabled: Boolean,
-    cropRectLocked: Boolean,
-    midribGuideLocked: Boolean,
-    midribGuideEnabled: Boolean,
-    midribAlignmentEnabled: Boolean,
-    onToggleCropEnabled: () -> Unit,
-    onToggleCropLock: () -> Unit,
-    onToggleMidribLock: () -> Unit,
-    onToggleMidribGuide: () -> Unit,
-    onToggleMidribAlignment: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -739,94 +746,19 @@ private fun TopBar(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "$segmentCount segments",
+                        text = "$segmentCount frame${if (segmentCount == 1) "" else "s"}",
                         color = Color.White,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
             }
-        } else {
-            // Toggle for the overlay-controls row (crop / midrib / align) shown BELOW the bar.
-            IconButton(
-                onClick = onToggleLockControlsPanel,
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(
-                        if (showLockControlsPanel) LeafAccent.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.5f),
-                        CircleShape
-                    )
-            ) {
-                Icon(
-                    imageVector = if (showLockControlsPanel) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = "Toggle overlay controls",
-                    tint = if (showLockControlsPanel) Color.Black else Color.White,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-        }
-
-        // Zoom/lens selector — on modern phones the ultra-wide/main/tele lenses are fused
-        // behind one logical camera and selected by zoom ratio (stock-camera 0.6x/1x/3x/5x).
-        if (zoomRange.second > zoomRange.first) {
-            ZoomSelector(
-                zoomRatio = zoomRatio,
-                zoomRange = zoomRange,
-                onZoomSelected = onZoomSelected
-            )
-        }
-
-        // Resolution / megapixel selector (if the current lens offers multiple sizes)
-        val lensSizes = currentLens?.stillSizes ?: emptyList()
-        if (lensSizes.size > 1) {
-            ResolutionSelector(
-                sizes = lensSizes,
-                selected = selectedResolution,
-                onSelected = onResolutionSelected
-            )
-        }
-
-        // RAW/DNG toggle (only when the current lens supports RAW)
-        if (rawSupported) {
-            IconButton(
-                onClick = onToggleRaw,
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(
-                        if (rawEnabled) LeafAccent.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.5f),
-                        CircleShape
-                    )
-            ) {
-                Text(
-                    text = "RAW",
-                    color = if (rawEnabled) Color.Black else Color.White,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-
-        // Focus options toggle
-        IconButton(
-            onClick = onToggleFocus,
-            modifier = Modifier
-                .size(40.dp)
-                .background(
-                    if (focusActive) LeafAccent.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.5f),
-                    CircleShape
-                )
-        ) {
-            Icon(
-                imageVector = Icons.Default.CenterFocusStrong,
-                contentDescription = "Focus options",
-                tint = if (focusActive) Color.Black else Color.White,
-                modifier = Modifier.size(22.dp)
-            )
         }
 
         IconButton(
             onClick = onSettingsClick,
             modifier = Modifier
+                .size(40.dp)
                 .background(Color.Black.copy(alpha = 0.5f), CircleShape)
         ) {
             Icon(
@@ -836,26 +768,141 @@ private fun TopBar(
             )
         }
     }
+}
 
-        // Overlay-controls panel — its own full-width row BELOW the bar, so it never
-        // overlaps the lens / resolution / RAW / focus / settings icons.
-        if (!sessionActive && showLockControlsPanel) {
-            HorizontalLockControlsPanel(
-                cropRectEnabled = cropRectEnabled,
-                cropRectLocked = cropRectLocked,
-                midribGuideLocked = midribGuideLocked,
-                midribGuideEnabled = midribGuideEnabled,
-                midribAlignmentEnabled = midribAlignmentEnabled,
-                onToggleCropEnabled = onToggleCropEnabled,
-                onToggleCropLock = onToggleCropLock,
-                onToggleMidribLock = onToggleMidribLock,
-                onToggleMidribGuide = onToggleMidribGuide,
-                onToggleMidribAlignment = onToggleMidribAlignment,
-                onClose = onToggleLockControlsPanel,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(top = 8.dp)
+/** One-line summary of the capture details; tap to edit. */
+@Composable
+private fun CaptureDetailsChip(
+    farmerId: String,
+    fieldId: String,
+    treatment: String,
+    leafNumber: Int,
+    expanded: Boolean,
+    onClick: () -> Unit
+) {
+    val summary = listOf(farmerId, fieldId, treatment).filter { it.isNotBlank() }
+        .plus("Leaf $leafNumber")
+        .joinToString("  ·  ")
+    Surface(
+        onClick = onClick,
+        color = Color.Black.copy(alpha = 0.55f),
+        contentColor = Color.White,
+        shape = CircleShape
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.Edit,
+                contentDescription = if (expanded) "Close details" else "Edit capture details",
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+/** Single / Multi-frame segmented switch shown above the shutter. */
+@Composable
+private fun CaptureModeSwitch(
+    single: Boolean,
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = Color.Black.copy(alpha = 0.5f),
+        shape = CircleShape,
+        modifier = modifier
+    ) {
+        Row(modifier = Modifier.padding(4.dp)) {
+            listOf(true to "Single", false to "Multi-frame").forEach { (value, label) ->
+                val selected = single == value
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (selected) Color.White.copy(alpha = 0.18f) else Color.Transparent)
+                        .clickable(enabled = !selected) { onChange(value) }
+                        .semantics { role = Role.Tab }
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = label,
+                        color = if (selected) LeafAccent else Color.White,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Resolution / RAW / focus / overlay tools, shown above the pro controls strip. */
+@Composable
+private fun CameraOptionsRow(
+    lensSizes: List<android.util.Size>,
+    selectedResolution: android.util.Size?,
+    onResolutionSelected: (android.util.Size?) -> Unit,
+    rawSupported: Boolean,
+    rawEnabled: Boolean,
+    onToggleRaw: () -> Unit,
+    focusActive: Boolean,
+    onFocusClick: () -> Unit,
+    overlaysEnabled: Boolean,
+    onOverlaysClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = Color.Black.copy(alpha = 0.85f),
+        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (lensSizes.size > 1) {
+                ResolutionSelector(
+                    sizes = lensSizes,
+                    selected = selectedResolution,
+                    onSelected = onResolutionSelected
+                )
+            }
+            if (rawSupported) {
+                CompactControlButton(
+                    icon = Icons.Default.RawOn,
+                    label = "RAW",
+                    value = if (rawEnabled) "On" else "Off",
+                    isSelected = rawEnabled,
+                    onClick = onToggleRaw
+                )
+            }
+            CompactControlButton(
+                icon = Icons.Default.CenterFocusStrong,
+                label = "Focus",
+                value = "Focus",
+                isSelected = focusActive,
+                onClick = onFocusClick
+            )
+            if (overlaysEnabled) {
+                CompactControlButton(
+                    icon = Icons.Default.CropFree,
+                    label = "Crop & guide",
+                    value = "Crop/guide",
+                    isSelected = false,
+                    onClick = onOverlaysClick
+                )
+            }
         }
     }
 }
@@ -869,8 +916,12 @@ private fun BottomControls(
     isStitching: Boolean,
     cameraState: CameraState,
     lastThumbnail: String?,
+    showExtras: Boolean,
+    zoomRatio: Float,
+    zoomRange: Pair<Float, Float>,
+    onZoomSelected: (Float) -> Unit,
+    onModeChange: (single: Boolean) -> Unit,
     onGalleryClick: () -> Unit,
-    onStartSession: () -> Unit,
     onCapture: () -> Unit,
     onFinishSession: () -> Unit,
     onCancelSession: () -> Unit,
@@ -878,12 +929,27 @@ private fun BottomControls(
     onToggleControls: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // "Capture mode" = a session is active OR we're in Simple mode (shutter takes a photo).
-    val captureMode = sessionActive || simpleMode
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        if (showExtras) {
+            // Zoom/lens selector — on modern phones the ultra-wide/main/tele lenses are fused
+            // behind one logical camera and selected by zoom ratio (stock-camera 0.6x/1x/3x/5x).
+            if (zoomRange.second > zoomRange.first) {
+                ZoomSelector(
+                    zoomRatio = zoomRatio,
+                    zoomRange = zoomRange,
+                    onZoomSelected = onZoomSelected
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+            // Mode switch is locked while a multi-frame session is in progress.
+            if (!sessionActive) {
+                CaptureModeSwitch(single = simpleMode, onChange = onModeChange)
+                Spacer(Modifier.height(14.dp))
+            }
+        }
         // Secondary controls row
         Row(
             modifier = Modifier
@@ -892,8 +958,8 @@ private fun BottomControls(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Cancel / Delete last
-            if (captureMode) {
+            // In a multi-frame session: undo last frame / cancel. Otherwise: gallery.
+            if (sessionActive) {
                 IconButton(
                     onClick = if (sessionActive && segmentCount > 0) onDeleteLast else onCancelSession,
                     modifier = Modifier
@@ -922,32 +988,14 @@ private fun BottomControls(
                 }
             }
 
-            // Capture button (shutter in capture mode) OR a labeled "Start Session" button.
-            if (captureMode) {
-                CaptureButton(
-                    enabled = !isProcessing && cameraState == CameraState.Ready,
-                    sessionActive = true,
-                    isCapturing = cameraState == CameraState.Capturing,
-                    onCapture = onCapture,
-                    modifier = Modifier.size(80.dp)
-                )
-            } else {
-                Button(
-                    onClick = onStartSession,
-                    enabled = !isProcessing,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LeafAccent,
-                        contentColor = Color(0xFF0B1F0B)
-                    ),
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 28.dp),
-                    modifier = Modifier.height(60.dp)
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Start Session", style = MaterialTheme.typography.titleMedium)
-                }
-            }
+            // The shutter is always ready; in Multi-frame mode the first shot starts the session.
+            CaptureButton(
+                enabled = !isProcessing && cameraState == CameraState.Ready,
+                sessionActive = true,
+                isCapturing = cameraState == CameraState.Capturing,
+                onCapture = onCapture,
+                modifier = Modifier.size(80.dp)
+            )
 
             // Finish / Pro controls (detailed sessions only)
             if (sessionActive && segmentCount > 0) {
@@ -973,7 +1021,7 @@ private fun BottomControls(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Tune,
-                        contentDescription = "Pro Controls",
+                        contentDescription = "Camera controls",
                         tint = Color.White
                     )
                 }
@@ -1050,6 +1098,7 @@ private fun SimpleMetadataBar(
     onFieldIdChange: (String) -> Unit,
     onTreatmentChange: (String) -> Unit,
     onLeafNumberChange: (Int) -> Unit,
+    onDone: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -1099,6 +1148,13 @@ private fun SimpleMetadataBar(
                 IconButton(onClick = { onLeafNumberChange(leafNumber + 1) }) {
                     Icon(Icons.Default.Add, contentDescription = "Increase leaf", tint = Color.White)
                 }
+            }
+            if (onDone != null) {
+                TextButton(
+                    onClick = onDone,
+                    colors = ButtonDefaults.textButtonColors(contentColor = LeafAccent),
+                    modifier = Modifier.align(Alignment.End)
+                ) { Text("Done") }
             }
         }
     }
@@ -1469,111 +1525,6 @@ private fun PermissionRequest(
             onAction = onRequestPermissions
         )
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SessionStartDialog(
-    defaultFarmerId: String,
-    defaultFieldId: String,
-    farmerOptions: List<String>,
-    fieldOptions: List<String>,
-    treatmentOptions: List<String>,
-    onDismiss: () -> Unit,
-    onConfirm: (type: SessionType, farmerId: String, fieldId: String, treatment: String, leafNumber: Int) -> Unit
-) {
-    var sessionType by remember { mutableStateOf(SessionType.SIMPLE) }
-    var farmerId by remember { mutableStateOf(defaultFarmerId) }
-    var fieldId by remember { mutableStateOf(defaultFieldId) }
-    var treatment by remember { mutableStateOf("") }
-    var leafNumber by remember { mutableStateOf("1") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Start New Session") },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
-                Text("Session Type", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = sessionType == SessionType.SIMPLE,
-                        onClick = { sessionType = SessionType.SIMPLE },
-                        label = { Text("Simple") },
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilterChip(
-                        selected = sessionType == SessionType.DETAILED,
-                        onClick = { sessionType = SessionType.DETAILED },
-                        label = { Text("Detailed") },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Text(
-                    text = if (sessionType == SessionType.SIMPLE)
-                        "One image per leaf — edit details, capture, export, repeat."
-                    else
-                        "Multiple frames per leaf — optional stitching and AI diagnosis.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                OptionComboField(
-                    value = farmerId,
-                    onValueChange = { farmerId = it },
-                    label = "Farmer ID (optional)",
-                    options = farmerOptions,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OptionComboField(
-                    value = fieldId,
-                    onValueChange = { fieldId = it },
-                    label = "Field ID (optional)",
-                    options = fieldOptions,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OptionComboField(
-                    value = treatment,
-                    onValueChange = { treatment = it },
-                    label = "Treatment (optional)",
-                    options = treatmentOptions,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                val dialogFocus = LocalFocusManager.current
-                OutlinedTextField(
-                    value = leafNumber,
-                    onValueChange = { leafNumber = it.filter { c -> c.isDigit() } },
-                    label = { Text("Leaf Number") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { dialogFocus.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onConfirm(
-                        sessionType,
-                        farmerId,
-                        fieldId,
-                        treatment,
-                        leafNumber.toIntOrNull() ?: 1
-                    )
-                }
-            ) {
-                Text(if (sessionType == SessionType.SIMPLE) "Start" else "Start Capture")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -2166,6 +2117,16 @@ private fun HorizontalLockControlsPanel(
                 inactiveIcon = Icons.Outlined.AutoFixOff,
                 activeColor = LeafAccent,
                 onClick = onToggleMidribAlignment
+            )
+
+            // Done: closes the tools (the crop goes back to a quiet frame).
+            HorizontalToggleButton(
+                label = "Done",
+                isActive = true,
+                activeIcon = Icons.Default.Check,
+                inactiveIcon = Icons.Default.Check,
+                activeColor = Color.White,
+                onClick = onClose
             )
         }
     }

@@ -97,7 +97,10 @@ class CameraViewModel @Inject constructor(
     val cropRectEnabled: StateFlow<Boolean> = _cropRectEnabled.asStateFlow()
 
     // ---- Simple (fast field) capture mode ----
-    private val _simpleMode = MutableStateFlow(false)
+    // Single-image ("Simple") capture is the camera's home state: the shutter is live as soon as
+    // the camera opens. Multi-frame sessions are chosen with the mode switch above the shutter
+    // and start on the first capture (no start dialog).
+    private val _simpleMode = MutableStateFlow(true)
     val simpleMode: StateFlow<Boolean> = _simpleMode.asStateFlow()
 
     private val _simpleFarmerId = MutableStateFlow("")
@@ -143,6 +146,34 @@ class CameraViewModel @Inject constructor(
         loadSettings()
         observeLocation()
         loadMidribSettings()
+        // Pre-fill the capture details from Settings → Default Farmer/Field ID.
+        viewModelScope.launch {
+            val farmer = preferencesManager.farmerId.first()
+            val field = preferencesManager.fieldId.first()
+            if (_simpleFarmerId.value.isEmpty()) _simpleFarmerId.value = farmer
+            if (_simpleFieldId.value.isEmpty()) _simpleFieldId.value = field
+        }
+    }
+
+    /**
+     * Switches between single-image and multi-frame capture. Ignored while a multi-frame
+     * session is in progress (finish or discard it first).
+     */
+    fun setSingleMode(single: Boolean) {
+        if (_uiState.value.sessionActive) return
+        if (!single) clearPendingReview()
+        _simpleMode.value = single
+    }
+
+    /**
+     * Makes sure a multi-frame session exists before a capture is saved into it, creating one
+     * from the current capture details if needed. Returns false if it couldn't be created.
+     */
+    suspend fun ensureSessionStarted(): Boolean {
+        if (currentSession != null && _uiState.value.sessionActive) return true
+        return createSessionNow(
+            _simpleFarmerId.value, _simpleFieldId.value, _simpleTreatment.value, _simpleLeafNumber.value
+        )
     }
 
     private fun loadSettings() {
@@ -212,7 +243,11 @@ class CameraViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     fun startNewSession(farmerId: String = "", fieldId: String = "", treatment: String = "", leafNumber: Int = 1) {
-        viewModelScope.launch {
+        viewModelScope.launch { createSessionNow(farmerId, fieldId, treatment, leafNumber) }
+    }
+
+    private suspend fun createSessionNow(farmerId: String, fieldId: String, treatment: String, leafNumber: Int): Boolean {
+        run {
             ensureLocation()
             try {
                 currentSession = sessionRepository.createSession(
@@ -230,13 +265,14 @@ class CameraViewModel @Inject constructor(
                 _uiState.update { it.copy(
                     sessionActive = true,
                     sessionId = currentSession?.id,
-                    segmentCount = 0,
-                    message = "Session started. Capture first segment."
+                    segmentCount = 0
                 )}
+                return true
             } catch (e: Exception) {
                 _uiState.update { it.copy(
                     error = "Failed to start session: ${e.message}"
                 )}
+                return false
             }
         }
     }
