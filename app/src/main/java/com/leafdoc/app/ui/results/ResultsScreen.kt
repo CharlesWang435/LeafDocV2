@@ -418,6 +418,7 @@ private fun DiagnosisCard(d: DiagnosisDisplay, regionColors: List<Int>) {
                         })
                     }
                     d.wouldHelp?.takeIf { it.isNotBlank() }?.let { BodyBlock("What would help", it) }
+                    d.inputNormalization?.let { BodyBlock("Backlight correction", it) }
                     Text(
                         "${d.modelId} · ${d.promptVersion} · ${ImagingMethod.fromName(d.imagingMethod).displayName} · " +
                             dateFormat.format(Date(d.analyzedAt)) + (d.recordFileName?.let { "\nRecord: $it" } ?: ""),

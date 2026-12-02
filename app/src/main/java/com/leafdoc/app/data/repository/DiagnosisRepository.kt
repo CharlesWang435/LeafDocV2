@@ -106,6 +106,20 @@ class DiagnosisRepository @Inject constructor(
             sessionDao.updateDiagnosisStatus(sessionId, DiagnosisStatus.PROCESSING)
 
             val method = ImagingMethod.fromName(session.imagingMethod)
+
+            // Lightbox images: correct for LED dimming against the bare backlight strip before
+            // the model sees them. Phone-only images have no reference and are sent as taken.
+            var normalization: BacklightNormalizer.Result? = null
+            if (method == ImagingMethod.LEAFDOC_CLAMP) {
+                val (corrected, result) = BacklightNormalizer.normalize(bitmap)
+                normalization = result
+                if (corrected != null) {
+                    bitmap.recycle()
+                    bitmap = corrected
+                }
+                Timber.i(result.summary())
+            }
+
             val promptText = DiagnosisPrompt.build(method)
             val sentWidth = bitmap.width
             val sentHeight = bitmap.height
@@ -117,7 +131,11 @@ class DiagnosisRepository @Inject constructor(
             val analyzedAt = System.currentTimeMillis()
             val recordName = recordFileName(session, method, analyzedAt)
             val diagnosis = parseReply(sessionId, reply.text, method, analyzedAt, recordName)
-                .copy(sentImageWidth = sentWidth, sentImageHeight = sentHeight)
+                .copy(
+                    sentImageWidth = sentWidth,
+                    sentImageHeight = sentHeight,
+                    inputNormalization = normalization?.summary()
+                )
 
             saveRecord(
                 recordName = recordName,
@@ -128,7 +146,8 @@ class DiagnosisRepository @Inject constructor(
                 sentHeight = sentHeight,
                 promptText = promptText,
                 reply = reply,
-                diagnosis = diagnosis
+                diagnosis = diagnosis,
+                normalization = normalization
             )
 
             sessionDao.updateDiagnosis(
@@ -273,7 +292,8 @@ class DiagnosisRepository @Inject constructor(
         sentHeight: Int,
         promptText: String,
         reply: ModelReply,
-        diagnosis: DiagnosisDisplay
+        diagnosis: DiagnosisDisplay,
+        normalization: BacklightNormalizer.Result?
     ) {
         val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).apply {
             timeZone = TimeZone.getDefault()
@@ -293,6 +313,20 @@ class DiagnosisRepository @Inject constructor(
             "image_file_on_device" to imageFile.name,
             "image_sent_to_model_px" to "${sentWidth}x$sentHeight",
             "data_sent_to_provider" to "This image (JPEG) and the prompt text below. No location or session metadata.",
+            "input_normalization" to if (normalization == null) linkedMapOf(
+                "applied" to false,
+                "reason" to "not a lightbox image (no backlight reference)"
+            ) else linkedMapOf(
+                "applied" to normalization.applied,
+                "reason" to normalization.reason,
+                "method" to "per-channel gain so the bare backlight strip reaches ${BacklightNormalizer.TARGET.toInt()}; " +
+                    "applied to the copy sent to the model only, the stored photo is unchanged",
+                "strip_box_x0_y0_x1_y1" to BacklightNormalizer.STRIP.toList(),
+                "strip_mean_rgb" to normalization.stripMeanRgb.map { Math.round(it * 10) / 10.0 },
+                "center_mean_rgb" to normalization.centerMeanRgb.map { Math.round(it * 10) / 10.0 },
+                "strip_clipped_fraction" to Math.round(normalization.clippedFraction * 1000) / 1000.0,
+                "gains_rgb" to normalization.gainsRgb.map { Math.round(it * 1000) / 1000.0 }
+            ),
             "provider" to aiProvider.providerName,
             "model_id" to aiProvider.modelId,
             "sampling" to "model defaults (no temperature/top-p/top-k set)",

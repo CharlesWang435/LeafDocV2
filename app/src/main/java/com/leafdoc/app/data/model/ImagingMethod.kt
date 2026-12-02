@@ -2,7 +2,10 @@ package com.leafdoc.app.data.model
 
 /**
  * How a capture was taken. Recorded on every session and stated truthfully in the diagnosis
- * prompt, so a handheld photo is never described to the model as a clamp capture.
+ * prompt, so a phone-only photo is never described to the model as a lightbox capture.
+ *
+ * The enum names and short codes (CLAMP / HANDHELD) are kept from earlier builds because they
+ * are stored in the database and used in file names; only the displayed names changed.
  */
 enum class ImagingMethod(
     val displayName: String,
@@ -11,17 +14,18 @@ enum class ImagingMethod(
     val promptDescription: String
 ) {
     LEAFDOC_CLAMP(
-        displayName = "LeafDoc clamp",
+        displayName = "LeafDoc lightbox",
         shortCode = "CLAMP",
-        promptDescription = "Taken through the LeafDoc clamp: the leaf section is held flat against an " +
-            "LED-backlit window and the phone photographs light transmitted through the blade, at a " +
-            "fixed distance and angle. Veins and the midrib show as lines in the transmitted light."
+        promptDescription = "Taken in the LeafDoc lightbox: the leaf section lies flat on a diffused " +
+            "LED-backlit window inside a closed box, and the phone, fixed on the lid, photographs light " +
+            "transmitted through the blade at a fixed distance and angle. Veins and the midrib show as " +
+            "lines in the transmitted light."
     ),
     HANDHELD(
-        displayName = "Handheld",
+        displayName = "Phone only",
         shortCode = "HANDHELD",
-        promptDescription = "Taken handheld under whatever ambient light was present, with no clamp " +
-            "and no backlight. Lighting, angle and background were not controlled."
+        promptDescription = "Taken with the phone alone, held by hand under whatever ambient light was " +
+            "present, with no lightbox and no backlight. Lighting, angle and background were not controlled."
     );
 
     companion object {

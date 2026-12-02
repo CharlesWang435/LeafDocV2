@@ -33,7 +33,9 @@ data class DiagnosisDisplay(
     val symptomRegions: List<SymptomRegion> = emptyList(),
     /** Size of the (upright) image the model saw; boxes are relative to it. */
     val sentImageWidth: Int? = null,
-    val sentImageHeight: Int? = null
+    val sentImageHeight: Int? = null,
+    /** Lightbox images: what the backlight correction did before upload (null for phone-only). */
+    val inputNormalization: String? = null
 )
 
 data class AlternativeFinding(

@@ -20,11 +20,15 @@ import com.leafdoc.app.data.model.ImagingMethod
  * v3 drops the gray-card note (no card is used) and tells the model that the bare backlight
  * panel left visible in lightbox images as a calibration reference is not leaf tissue.
  *
+ * v4 renames the methods in the image description ("LeafDoc lightbox" / "phone alone"). From v4
+ * on, lightbox images are color-corrected against the bare backlight before upload when the
+ * strip is usable (see BacklightNormalizer; each record says whether it was applied).
+ *
  * Bump [VERSION] whenever the text changes, so every saved result names the prompt it used.
  */
 object DiagnosisPrompt {
 
-    const val VERSION = "leafdoc-eval-v3"
+    const val VERSION = "leafdoc-eval-v4"
     const val MAX_REGIONS = 8
 
     fun build(method: ImagingMethod): String = """
