@@ -165,7 +165,7 @@ class UserPreferencesManager(private val context: Context) {
     }
 
     val midribGuideEnabled: Flow<Boolean> = context.dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.MIDRIB_GUIDE_ENABLED] ?: true
+        preferences[PreferencesKeys.MIDRIB_GUIDE_ENABLED] ?: false // opt-in: stitching is optional
     }
 
     val midribGuidePosition: Flow<Float> = context.dataStore.data.map { preferences ->

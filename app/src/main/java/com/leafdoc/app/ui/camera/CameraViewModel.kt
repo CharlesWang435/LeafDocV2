@@ -79,7 +79,7 @@ class CameraViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, 50)
 
     val midribGuideEnabled: StateFlow<Boolean> = preferencesManager.midribGuideEnabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _midribGuidePosition = MutableStateFlow(0.5f)
     val midribGuidePosition: StateFlow<Float> = _midribGuidePosition.asStateFlow()
