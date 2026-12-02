@@ -72,6 +72,9 @@ private enum class DragHandle {
  * @param onCropRectChanged Callback when the crop rectangle is changed by user interaction
  * @param isLocked When true, the crop rectangle cannot be modified
  * @param enabled Whether the crop rectangle is interactive (when not locked)
+ * @param editing When false the crop is drawn as a quiet frame only — no handles, no inner
+ *   grid, no touch handling (so taps reach tap-to-focus). The bounds stay identical either way;
+ *   cropBitmap depends on the overlay covering the full PreviewView.
  * @param modifier Modifier for the composable
  */
 @Composable
@@ -80,6 +83,7 @@ fun CropRectangleOverlay(
     onCropRectChanged: (CropRect) -> Unit,
     isLocked: Boolean = false,
     enabled: Boolean = true,
+    editing: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -99,14 +103,12 @@ fun CropRectangleOverlay(
         }
     }
 
-    val isInteractive = enabled && !isLocked
+    val isInteractive = editing && enabled && !isLocked
 
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(isInteractive) {
-                if (!isInteractive) return@pointerInput
-
+            .then(if (!isInteractive) Modifier else Modifier.pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = { offset ->
                         containerSize = Size(size.width.toFloat(), size.height.toFloat())
@@ -141,10 +143,22 @@ fun CropRectangleOverlay(
                         localCropRect = CropRect.fromRect(newRect, containerSize.width, containerSize.height)
                     }
                 )
-            }
+            })
     ) {
         containerSize = size
         val rect = localCropRect.toRect(size.width, size.height)
+
+        if (!editing) {
+            // Quiet mode: just show what will be captured.
+            drawDimmedArea(rect, alpha = 0.45f)
+            drawRect(
+                color = Color.White.copy(alpha = 0.6f),
+                topLeft = rect.topLeft,
+                size = Size(rect.width, rect.height),
+                style = Stroke(width = 1.dp.toPx())
+            )
+            return@Canvas
+        }
 
         // Draw dimmed area outside the crop rectangle
         drawDimmedArea(rect)
@@ -294,8 +308,8 @@ private fun applyDrag(
 /**
  * Draws the dimmed area outside the crop rectangle
  */
-private fun DrawScope.drawDimmedArea(rect: Rect) {
-    val dimColor = Color.Black.copy(alpha = 0.6f)
+private fun DrawScope.drawDimmedArea(rect: Rect, alpha: Float = 0.6f) {
+    val dimColor = Color.Black.copy(alpha = alpha)
 
     // Top area
     drawRect(

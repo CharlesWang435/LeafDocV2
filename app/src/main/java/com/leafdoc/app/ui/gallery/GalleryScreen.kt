@@ -1,5 +1,8 @@
 package com.leafdoc.app.ui.gallery
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -8,31 +11,40 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.leafdoc.app.data.model.DiagnosisStatus
+import coil.request.ImageRequest
+import com.leafdoc.app.data.local.SessionWithCover
 import com.leafdoc.app.data.model.LeafSession
+import com.leafdoc.app.ui.components.DiagnosisStatusChip
+import com.leafdoc.app.ui.components.EmptyState
+import com.leafdoc.app.ui.components.rememberLeafHaptics
+import com.leafdoc.app.ui.components.shimmer
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -43,41 +55,43 @@ fun GalleryScreen(
     onNavigateToSession: (String) -> Unit,
     viewModel: GalleryViewModel = hiltViewModel()
 ) {
-    val sessions by viewModel.sessions.collectAsState()
-    val coverImages by viewModel.coverImages.collectAsState()
-    val filter by viewModel.filter.collectAsState()
-    val selectedSessions by viewModel.selectedSessions.collectAsState()
-    val isSelectionMode by viewModel.isSelectionMode.collectAsState()
-    val uiState by viewModel.uiState.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val selectedSessions by viewModel.selectedSessions.collectAsStateWithLifecycle()
+    val isSelectionMode by viewModel.isSelectionMode.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    var showFilterMenu by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val haptics = rememberLeafHaptics()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
+    // System back leaves selection mode first, instead of leaving the screen.
+    BackHandler(enabled = isSelectionMode) { viewModel.clearSelection() }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                scrollBehavior = scrollBehavior,
+                colors = if (isSelectionMode) {
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        scrolledContainerColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                } else {
+                    TopAppBarDefaults.topAppBarColors()
+                },
                 title = {
-                    if (isSelectionMode) {
-                        Text("${selectedSessions.size} selected")
-                    } else {
-                        Text("Gallery")
-                    }
+                    Text(if (isSelectionMode) "${selectedSessions.size} selected" else "Gallery")
                 },
                 navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (isSelectionMode) {
-                                viewModel.clearSelection()
-                            } else {
-                                onNavigateBack()
-                            }
-                        }
-                    ) {
+                    IconButton(onClick = {
+                        if (isSelectionMode) viewModel.clearSelection() else onNavigateBack()
+                    }) {
                         Icon(
-                            imageVector = if (isSelectionMode) Icons.Default.Close else Icons.Default.ArrowBack,
-                            contentDescription = "Back"
+                            imageVector = if (isSelectionMode) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = if (isSelectionMode) "Clear selection" else "Back"
                         )
                     }
                 },
@@ -93,112 +107,96 @@ fun GalleryScreen(
                                 tint = MaterialTheme.colorScheme.error
                             )
                         }
-                    } else {
-                        Box {
-                            IconButton(onClick = { showFilterMenu = true }) {
-                                Icon(Icons.Default.FilterList, contentDescription = "Filter")
-                            }
-                            DropdownMenu(
-                                expanded = showFilterMenu,
-                                onDismissRequest = { showFilterMenu = false }
-                            ) {
-                                GalleryFilter.entries.forEach { filterOption ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                if (filter == filterOption) {
-                                                    Icon(
-                                                        Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(8.dp))
-                                                }
-                                                Text(filterOption.displayName)
-                                            }
-                                        },
-                                        onClick = {
-                                            viewModel.setFilter(filterOption)
-                                            showFilterMenu = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             )
         }
     ) { paddingValues ->
-        if (sessions.isEmpty()) {
-            EmptyGallery(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-            )
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
-                contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(sessions, key = { it.id }) { session ->
-                    SessionCard(
-                        session = session,
-                        coverImagePath = coverImages[session.id],
-                        isSelected = session.id in selectedSessions,
-                        isSelectionMode = isSelectionMode,
-                        onClick = {
-                            if (isSelectionMode) {
-                                viewModel.toggleSessionSelection(session.id)
-                            } else {
-                                onNavigateToSession(session.id)
-                            }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+        ) {
+            FilterRow(selected = filter, onSelect = viewModel::setFilter)
+
+            when (val s = state) {
+                GalleryState.Loading -> SkeletonGrid()
+                is GalleryState.Content -> if (s.items.isEmpty()) {
+                    EmptyState(
+                        icon = Icons.Default.PhotoLibrary,
+                        title = if (filter == GalleryFilter.ALL) "No sessions yet" else "Nothing here",
+                        body = if (filter == GalleryFilter.ALL) {
+                            "Capture a leaf and it will show up here."
+                        } else {
+                            "No sessions match the \"${filter.displayName}\" filter."
                         },
-                        onLongClick = {
-                            viewModel.toggleSessionSelection(session.id)
+                        actionLabel = if (filter == GalleryFilter.ALL) "Start capturing" else "Show all",
+                        onAction = {
+                            if (filter == GalleryFilter.ALL) onNavigateBack()
+                            else viewModel.setFilter(GalleryFilter.ALL)
                         },
-                        onNavigateToResults = onNavigateToSession
+                        modifier = Modifier.fillMaxSize()
                     )
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 160.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(scrollBehavior.nestedScrollConnection),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(
+                            items = s.items,
+                            key = { it.session.id },
+                            contentType = { "session" }
+                        ) { item ->
+                            SessionCard(
+                                item = item,
+                                isSelected = item.session.id in selectedSessions,
+                                isSelectionMode = isSelectionMode,
+                                onClick = {
+                                    if (isSelectionMode) viewModel.toggleSessionSelection(item.session.id)
+                                    else onNavigateToSession(item.session.id)
+                                },
+                                onLongClick = {
+                                    haptics.longPress()
+                                    viewModel.toggleSessionSelection(item.session.id)
+                                },
+                                modifier = Modifier.animateItem()
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 
-    // Delete confirmation dialog
     if (showDeleteConfirmation) {
         AlertDialog(
-            onDismissRequest = { showDeleteConfirmation = false },
-            title = { Text("Delete Sessions") },
-            text = {
-                Text("Are you sure you want to delete ${selectedSessions.size} session(s)? This action cannot be undone.")
-            },
+            onDismissRequest = { if (!uiState.isDeleting) showDeleteConfirmation = false },
+            icon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
+            title = { Text("Delete ${selectedSessions.size} session(s)?") },
+            text = { Text("Images and diagnoses stored in the app will be removed. Files already exported to your gallery are kept.") },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         viewModel.deleteSelectedSessions()
                         showDeleteConfirmation = false
                     },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
                     )
-                ) {
-                    Text("Delete")
-                }
+                ) { Text("Delete") }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirmation = false }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { showDeleteConfirmation = false }) { Text("Cancel") }
             }
         )
     }
 
-    // Show snackbars for messages / errors
     LaunchedEffect(uiState.message) {
         uiState.message?.let {
             snackbarHostState.showSnackbar(it)
@@ -213,73 +211,105 @@ fun GalleryScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FilterRow(selected: GalleryFilter, onSelect: (GalleryFilter) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        GalleryFilter.entries.forEach { option ->
+            FilterChip(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                label = { Text(option.displayName) },
+                leadingIcon = if (option == selected) {
+                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                } else null
+            )
+        }
+    }
+}
+
+@Composable
+private fun SkeletonGrid() {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 160.dp),
+        contentPadding = PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        userScrollEnabled = false
+    ) {
+        items(6) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.8f)
+                    .clip(MaterialTheme.shapes.large)
+                    .shimmer()
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SessionCard(
-    session: LeafSession,
-    coverImagePath: String?,
+    item: SessionWithCover,
     isSelected: Boolean,
     isSelectionMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onNavigateToResults: (String) -> Unit
+    modifier: Modifier = Modifier
 ) {
-    val dateFormat = remember { SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()) }
+    val session: LeafSession = item.session
+    val dateFormat = remember { SimpleDateFormat("MMM d · HH:mm", Locale.getDefault()) }
+    val scale by animateFloatAsState(
+        targetValue = if (isSelected) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+        label = "cardScale"
+    )
+    val shape = MaterialTheme.shapes.large
+    val placeholder = ColorPainter(MaterialTheme.colorScheme.surfaceContainerHigh)
 
-    Card(
-        modifier = Modifier
+    ElevatedCard(
+        modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(0.85f)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
+            .aspectRatio(0.8f)
+            .scale(scale)
             .then(
-                if (isSelected) {
-                    Modifier.border(
-                        3.dp,
-                        MaterialTheme.colorScheme.primary,
-                        RoundedCornerShape(12.dp)
-                    )
-                } else {
-                    Modifier
-                }
-            ),
-        shape = RoundedCornerShape(12.dp)
+                if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape)
+                else Modifier
+            )
+            .clip(shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = shape
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Image
-            if (coverImagePath != null) {
+            if (item.coverPath != null) {
                 AsyncImage(
-                    model = coverImagePath,
-                    contentDescription = "Leaf image - tap to open, long press to select",
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(isSelectionMode) {
-                            detectTapGestures(
-                                onTap = {
-                                    if (isSelectionMode) {
-                                        onClick()
-                                    } else {
-                                        onNavigateToResults(session.id)
-                                    }
-                                },
-                                onLongPress = {
-                                    onLongClick()
-                                }
-                            )
-                        },
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(item.coverPath)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = "Leaf ${session.leafNumber}",
+                    placeholder = placeholder,
+                    error = placeholder,
+                    modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
             } else {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Image,
+                        imageVector = Icons.Default.Eco,
                         contentDescription = null,
                         modifier = Modifier.size(48.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
@@ -287,7 +317,13 @@ private fun SessionCard(
                 }
             }
 
-            // Selection indicator
+            DiagnosisStatusChip(
+                status = session.diagnosisStatus,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+            )
+
             androidx.compose.animation.AnimatedVisibility(
                 visible = isSelectionMode,
                 enter = fadeIn() + scaleIn(),
@@ -302,142 +338,62 @@ private fun SessionCard(
                         .clip(CircleShape)
                         .background(
                             if (isSelected) MaterialTheme.colorScheme.primary
-                            else Color.White.copy(alpha = 0.8f)
+                            else Color.Black.copy(alpha = 0.35f)
                         )
-                        .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                        .border(2.dp, Color.White, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     if (isSelected) {
                         Icon(
                             imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            tint = Color.White,
+                            contentDescription = "Selected",
+                            tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
 
-            // Status badge
-            DiagnosisStatusBadge(
-                status = session.diagnosisStatus,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(8.dp)
-            )
-
-            // Info overlay at bottom
-            Box(
+            // Caption on a gradient scrim so text stays legible over any photo.
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
-                    .background(Color.Black.copy(alpha = 0.7f))
-                    .padding(8.dp)
-            ) {
-                Column {
-                    Text(
-                        text = "Leaf #${session.leafNumber}",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.75f)
+                        )
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = dateFormat.format(Date(session.createdAt)),
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 11.sp
-                        )
-                        Text(
-                            text = "${session.segmentCount} ${if (session.segmentCount == 1) "frame" else "frames"}",
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 11.sp
-                        )
-                    }
-                    if (session.farmerId.isNotEmpty()) {
-                        Text(
-                            text = session.farmerId,
-                            color = Color.White.copy(alpha = 0.6f),
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    .padding(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 10.dp)
+            ) {
+                Text(
+                    text = "Leaf #${session.leafNumber}",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = buildString {
+                        append(dateFormat.format(Date(session.createdAt)))
+                        append(" · ")
+                        append(session.segmentCount)
+                        append(if (session.segmentCount == 1) " frame" else " frames")
+                    },
+                    color = Color.White.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (session.farmerId.isNotEmpty()) {
+                    Text(
+                        text = session.farmerId,
+                        color = Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
-        }
-    }
-
-}
-
-@Composable
-private fun DiagnosisStatusBadge(
-    status: DiagnosisStatus,
-    modifier: Modifier = Modifier
-) {
-    val (color, icon, text) = when (status) {
-        DiagnosisStatus.PENDING -> Triple(Color.Gray, Icons.Default.Schedule, "Pending")
-        DiagnosisStatus.UPLOADING -> Triple(Color.Blue, Icons.Default.CloudUpload, "Uploading")
-        DiagnosisStatus.PROCESSING -> Triple(Color.Blue, Icons.Default.Sync, "Processing")
-        DiagnosisStatus.COMPLETED -> Triple(Color.Green, Icons.Default.CheckCircle, "Analyzed")
-        DiagnosisStatus.FAILED -> Triple(Color.Red, Icons.Default.Error, "Failed")
-    }
-
-    Surface(
-        modifier = modifier,
-        color = color.copy(alpha = 0.9f),
-        shape = RoundedCornerShape(4.dp)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(12.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = text,
-                color = Color.White,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-    }
-}
-
-@Composable
-private fun EmptyGallery(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                imageVector = Icons.Default.PhotoLibrary,
-                contentDescription = null,
-                modifier = Modifier.size(80.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "No sessions yet",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Start capturing images to see them here",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-            )
         }
     }
 }

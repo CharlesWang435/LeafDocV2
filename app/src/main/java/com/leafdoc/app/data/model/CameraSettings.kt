@@ -13,8 +13,8 @@ data class CameraSettings(
     val resolution: ResolutionMode = ResolutionMode.FULL,
     val flashMode: FlashMode = FlashMode.OFF,
     val captureFormat: CaptureFormat = CaptureFormat.JPEG,
-    val gridOverlay: GridOverlayType = GridOverlayType.THIRDS,
-    val showHistogram: Boolean = true,
+    val gridOverlay: GridOverlayType = GridOverlayType.NONE,
+    val showHistogram: Boolean = false,
     val showFocusPeaking: Boolean = false,
     val showZebras: Boolean = false,
     val zebraThreshold: Int = 95  // percentage

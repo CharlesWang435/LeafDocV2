@@ -16,7 +16,6 @@ ksp = "2.0.21-1.0.27"
 cameraX = "1.4.0"
 accompanist = "0.34.0"
 coil = "2.7.0"
-retrofit = "2.11.0"
 okhttp = "4.12.0"
 gson = "2.11.0"
 coroutines = "1.9.0"
@@ -25,6 +24,8 @@ playServicesLocation = "21.3.0"
 exifinterface = "1.3.7"
 timber = "5.0.1"
 generativeai = "0.9.0"
+coreSplashscreen = "1.0.1"
+profileinstaller = "1.4.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -66,10 +67,7 @@ camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 
 # Network
-retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
-retrofit-converter-gson = { group = "com.squareup.retrofit2", name = "converter-gson", version.ref = "retrofit" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
-okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 
 # Coroutines
@@ -89,6 +87,10 @@ exifinterface = { group = "androidx.exifinterface", name = "exifinterface", vers
 
 # Logging
 timber = { group = "com.jakewharton.timber", name = "timber", version.ref = "timber" }
+
+# Startup
+androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
+androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 
 # Google Generative AI (Gemini)
 generativeai = { group = "com.google.ai.client.generativeai", name = "generativeai", version.ref = "generativeai" }

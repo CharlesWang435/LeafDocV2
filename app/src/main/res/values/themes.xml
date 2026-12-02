@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.LeafDoc" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    <!-- The app opens straight onto the (always dark) camera, so the window background is dark
+         too: no white flash between the splash screen and the first Compose frame.
+         System bar colors are handled by enableEdgeToEdge() and the Compose theme. -->
+    <style name="Theme.LeafDoc" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/leaf_window_dark</item>
+    </style>
+
+    <!-- Android 12+ splash screen (backported to API 26 by core-splashscreen). -->
+    <style name="Theme.LeafDoc.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/leaf_window_dark</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.LeafDoc</item>
     </style>
 </resources>

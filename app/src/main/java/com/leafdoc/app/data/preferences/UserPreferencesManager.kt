@@ -93,8 +93,9 @@ class UserPreferencesManager(private val context: Context) {
             } ?: FlashMode.OFF,
             gridOverlay = preferences[PreferencesKeys.GRID_OVERLAY]?.let {
                 GridOverlayType.valueOf(it)
-            } ?: GridOverlayType.THIRDS,
-            showHistogram = preferences[PreferencesKeys.SHOW_HISTOGRAM] ?: true,
+            // Clean viewfinder by default: grid and histogram are opt-in (display only).
+            } ?: GridOverlayType.NONE,
+            showHistogram = preferences[PreferencesKeys.SHOW_HISTOGRAM] ?: false,
             showFocusPeaking = preferences[PreferencesKeys.SHOW_FOCUS_PEAKING] ?: false,
             showZebras = preferences[PreferencesKeys.SHOW_ZEBRAS] ?: false,
             zebraThreshold = preferences[PreferencesKeys.ZEBRA_THRESHOLD] ?: 95
@@ -165,7 +166,7 @@ class UserPreferencesManager(private val context: Context) {
     }
 
     val midribGuideEnabled: Flow<Boolean> = context.dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.MIDRIB_GUIDE_ENABLED] ?: true
+        preferences[PreferencesKeys.MIDRIB_GUIDE_ENABLED] ?: false // opt-in: stitching is optional
     }
 
     val midribGuidePosition: Flow<Float> = context.dataStore.data.map { preferences ->

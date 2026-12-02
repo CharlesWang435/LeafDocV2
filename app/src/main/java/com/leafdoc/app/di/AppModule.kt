@@ -2,10 +2,10 @@ package com.leafdoc.app.di
 
 import android.content.Context
 import com.google.gson.Gson
+import com.leafdoc.app.data.local.LeafDocDatabase
 import com.leafdoc.app.data.local.LeafSegmentDao
 import com.leafdoc.app.data.local.LeafSessionDao
 import com.leafdoc.app.data.preferences.UserPreferencesManager
-import com.leafdoc.app.data.remote.GeminiAiService
 import com.leafdoc.app.data.repository.DiagnosisRepository
 import com.leafdoc.app.data.repository.LeafSessionRepository
 import com.leafdoc.app.data.repository.ImageRepository
@@ -15,6 +15,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
 import javax.inject.Singleton
 
 @Module
@@ -30,10 +31,11 @@ object AppModule {
     @Provides
     @Singleton
     fun provideLeafSessionRepository(
+        database: LeafDocDatabase,
         sessionDao: LeafSessionDao,
         segmentDao: LeafSegmentDao
     ): LeafSessionRepository {
-        return LeafSessionRepository(sessionDao, segmentDao)
+        return LeafSessionRepository(database, sessionDao, segmentDao)
     }
 
     @Provides
@@ -45,12 +47,16 @@ object AppModule {
     @Provides
     @Singleton
     fun provideDiagnosisRepository(
+        @ApplicationContext context: Context,
+        @ApplicationScope applicationScope: CoroutineScope,
         aiProviderFactory: com.leafdoc.app.data.remote.ai.AiProviderFactory,
         preferencesManager: UserPreferencesManager,
         sessionDao: LeafSessionDao,
         gson: Gson
     ): DiagnosisRepository {
-        return DiagnosisRepository(aiProviderFactory, preferencesManager, sessionDao, gson)
+        return DiagnosisRepository(
+            context, applicationScope, aiProviderFactory, preferencesManager, sessionDao, gson
+        )
     }
 
     @Provides

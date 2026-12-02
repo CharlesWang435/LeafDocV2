@@ -2,12 +2,20 @@ package com.leafdoc.app.ui.settings
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.leafdoc.app.BuildConfig
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -22,24 +30,24 @@ fun SettingsScreen(
     onNavigateToAiSettings: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
-    val cameraSettings by viewModel.cameraSettings.collectAsState()
-    val exportSettings by viewModel.exportSettings.collectAsState()
-    val farmerId by viewModel.farmerId.collectAsState()
-    val fieldId by viewModel.fieldId.collectAsState()
-    val farmerIdOptions by viewModel.farmerIdOptions.collectAsState()
-    val fieldIdOptions by viewModel.fieldIdOptions.collectAsState()
-    val treatmentOptions by viewModel.treatmentOptions.collectAsState()
-    val overlapPercentage by viewModel.overlapPercentage.collectAsState()
-    val autoSaveSegments by viewModel.autoSaveSegments.collectAsState()
-    val vibrateOnCapture by viewModel.vibrateOnCapture.collectAsState()
-    val keepScreenOn by viewModel.keepScreenOn.collectAsState()
-    val storageInfo by viewModel.storageInfo.collectAsState()
-    val uiState by viewModel.uiState.collectAsState()
+    val cameraSettings by viewModel.cameraSettings.collectAsStateWithLifecycle()
+    val exportSettings by viewModel.exportSettings.collectAsStateWithLifecycle()
+    val farmerId by viewModel.farmerId.collectAsStateWithLifecycle()
+    val fieldId by viewModel.fieldId.collectAsStateWithLifecycle()
+    val farmerIdOptions by viewModel.farmerIdOptions.collectAsStateWithLifecycle()
+    val fieldIdOptions by viewModel.fieldIdOptions.collectAsStateWithLifecycle()
+    val treatmentOptions by viewModel.treatmentOptions.collectAsStateWithLifecycle()
+    val overlapPercentage by viewModel.overlapPercentage.collectAsStateWithLifecycle()
+    val autoSaveSegments by viewModel.autoSaveSegments.collectAsStateWithLifecycle()
+    val vibrateOnCapture by viewModel.vibrateOnCapture.collectAsStateWithLifecycle()
+    val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
+    val storageInfo by viewModel.storageInfo.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     // Midrib alignment settings
-    val midribAlignmentEnabled by viewModel.midribAlignmentEnabled.collectAsState()
-    val midribSearchTolerance by viewModel.midribSearchTolerance.collectAsState()
-    val midribGuideEnabled by viewModel.midribGuideEnabled.collectAsState()
+    val midribAlignmentEnabled by viewModel.midribAlignmentEnabled.collectAsStateWithLifecycle()
+    val midribSearchTolerance by viewModel.midribSearchTolerance.collectAsStateWithLifecycle()
+    val midribGuideEnabled by viewModel.midribGuideEnabled.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(uiState.message) {
@@ -49,16 +57,20 @@ fun SettingsScreen(
         uiState.error?.let { snackbarHostState.showSnackbar(it); viewModel.clearError() }
     }
 
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
+            LargeTopAppBar(
                 title = { Text("Settings") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
+                scrollBehavior = scrollBehavior
             )
         }
     ) { paddingValues ->
@@ -113,7 +125,7 @@ fun SettingsScreen(
                     text = "Create reusable options. During capture, tap a field to pick one (or type a one-off).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 4.dp)
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)
                 )
                 EditableOptionList(
                     title = "Farmer IDs",
@@ -180,94 +192,6 @@ fun SettingsScreen(
                         viewModel.updateGridOverlay(GridOverlayType.entries[index])
                     },
                     icon = Icons.Default.GridOn
-                )
-
-                // Histogram
-                SettingsSwitch(
-                    label = "Show Histogram",
-                    checked = cameraSettings.showHistogram,
-                    onCheckedChange = { viewModel.updateShowHistogram(it) },
-                    icon = Icons.Default.BarChart
-                )
-
-                // Focus Peaking
-                SettingsSwitch(
-                    label = "Focus Peaking",
-                    checked = cameraSettings.showFocusPeaking,
-                    onCheckedChange = { viewModel.updateShowFocusPeaking(it) },
-                    icon = Icons.Default.CenterFocusStrong
-                )
-
-                // Zebras
-                SettingsSwitch(
-                    label = "Zebra Stripes (Overexposure)",
-                    checked = cameraSettings.showZebras,
-                    onCheckedChange = { viewModel.updateShowZebras(it) },
-                    icon = Icons.Default.Exposure
-                )
-
-                if (cameraSettings.showZebras) {
-                    SettingsSlider(
-                        label = "Zebra Threshold",
-                        value = cameraSettings.zebraThreshold.toFloat(),
-                        valueRange = 80f..100f,
-                        valueText = "${cameraSettings.zebraThreshold}%",
-                        onValueChange = { viewModel.updateZebraThreshold(it.toInt()) }
-                    )
-                }
-            }
-
-            // Stitching Settings Section
-            SettingsSection(title = "Stitching") {
-                SettingsSlider(
-                    label = "Blend Overlap",
-                    value = overlapPercentage.toFloat(),
-                    valueRange = 5f..25f,
-                    valueText = "$overlapPercentage%",
-                    onValueChange = { viewModel.updateOverlapPercentage(it.toInt()) }
-                )
-
-                Text(
-                    text = "Overlap region for blending between segments. 10-15% recommended for smooth transitions.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                )
-            }
-
-            // Midrib Alignment Section
-            SettingsSection(title = "Midrib Alignment") {
-                SettingsSwitch(
-                    label = "Auto-Align Midrib",
-                    description = "Automatically align leaf segments by detecting and matching the midrib (central vein)",
-                    checked = midribAlignmentEnabled,
-                    onCheckedChange = { viewModel.updateMidribAlignmentEnabled(it) },
-                    icon = Icons.Default.AutoFixHigh
-                )
-
-                if (midribAlignmentEnabled) {
-                    SettingsSlider(
-                        label = "Search Tolerance",
-                        value = midribSearchTolerance.toFloat(),
-                        valueRange = 20f..80f,
-                        valueText = "$midribSearchTolerance%",
-                        onValueChange = { viewModel.updateMidribSearchTolerance(it.toInt()) }
-                    )
-
-                    Text(
-                        text = "How much of the image height to search for the midrib. Higher values handle more vertical drift but may be slower.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
-                }
-
-                SettingsSwitch(
-                    label = "Show Midrib Guide",
-                    description = "Display a horizontal guide line on the camera preview to help align the leaf midrib",
-                    checked = midribGuideEnabled,
-                    onCheckedChange = { viewModel.updateMidribGuideEnabled(it) },
-                    icon = Icons.Default.Straighten
                 )
             }
 
@@ -356,7 +280,7 @@ fun SettingsScreen(
                     StorageInfoRow(label = "Segments", value = info.formatSize(info.segmentsBytes))
                     StorageInfoRow(label = "Stitched Images", value = info.formatSize(info.stitchedBytes))
                     StorageInfoRow(label = "Thumbnails", value = info.formatSize(info.thumbnailBytes))
-                    Divider(modifier = Modifier.padding(vertical = 8.dp))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     StorageInfoRow(label = "Total", value = info.formatSize(info.totalBytes), bold = true)
                 }
 
@@ -380,15 +304,100 @@ fun SettingsScreen(
                 }
             }
 
+            // Advanced — specialist camera aids and the optional stitching workflow, collapsed
+            // so the everyday settings above stay short.
+            var showAdvanced by rememberSaveable { mutableStateOf(false) }
+            SettingsSection(title = "Advanced") {
+                SettingsNavigationRow(
+                    label = if (showAdvanced) "Hide advanced options" else "Show advanced options",
+                    description = "Histogram, focus peaking, zebras, stitching, midrib alignment",
+                    icon = Icons.Default.Tune,
+                    trailingIcon = if (showAdvanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    onClick = { showAdvanced = !showAdvanced }
+                )
+            }
+
+            androidx.compose.animation.AnimatedVisibility(visible = showAdvanced) {
+                Column {
+                    SettingsSection(title = "Camera aids") {
+                        SettingsSwitch(
+                            label = "Show Histogram",
+                            checked = cameraSettings.showHistogram,
+                            onCheckedChange = { viewModel.updateShowHistogram(it) },
+                            icon = Icons.Default.BarChart
+                        )
+                        SettingsSwitch(
+                            label = "Focus Peaking",
+                            checked = cameraSettings.showFocusPeaking,
+                            onCheckedChange = { viewModel.updateShowFocusPeaking(it) },
+                            icon = Icons.Default.CenterFocusStrong
+                        )
+                        SettingsSwitch(
+                            label = "Zebra Stripes (Overexposure)",
+                            checked = cameraSettings.showZebras,
+                            onCheckedChange = { viewModel.updateShowZebras(it) },
+                            icon = Icons.Default.Exposure
+                        )
+                        if (cameraSettings.showZebras) {
+                            SettingsSlider(
+                                label = "Zebra Threshold",
+                                value = cameraSettings.zebraThreshold.toFloat(),
+                                valueRange = 80f..100f,
+                                valueText = "${cameraSettings.zebraThreshold}%",
+                                onValueChange = { viewModel.updateZebraThreshold(it.toInt()) }
+                            )
+                        }
+                    }
+
+                    SettingsSection(title = "Stitching") {
+                        SettingsSlider(
+                            label = "Blend Overlap",
+                            value = overlapPercentage.toFloat(),
+                            valueRange = 5f..25f,
+                            valueText = "$overlapPercentage%",
+                            onValueChange = { viewModel.updateOverlapPercentage(it.toInt()) }
+                        )
+                        HelpText("Overlap region for blending between segments. 10-15% recommended for smooth transitions.")
+                    }
+
+                    SettingsSection(title = "Midrib Alignment") {
+                        SettingsSwitch(
+                            label = "Auto-Align Midrib",
+                            description = "Automatically align leaf segments by detecting and matching the midrib (central vein)",
+                            checked = midribAlignmentEnabled,
+                            onCheckedChange = { viewModel.updateMidribAlignmentEnabled(it) },
+                            icon = Icons.Default.AutoFixHigh
+                        )
+                        if (midribAlignmentEnabled) {
+                            SettingsSlider(
+                                label = "Search Tolerance",
+                                value = midribSearchTolerance.toFloat(),
+                                valueRange = 20f..80f,
+                                valueText = "$midribSearchTolerance%",
+                                onValueChange = { viewModel.updateMidribSearchTolerance(it.toInt()) }
+                            )
+                            HelpText("How much of the image height to search for the midrib. Higher values handle more vertical drift but may be slower.")
+                        }
+                        SettingsSwitch(
+                            label = "Show Midrib Guide",
+                            description = "Display a horizontal guide line on the camera preview to help align the leaf midrib",
+                            checked = midribGuideEnabled,
+                            onCheckedChange = { viewModel.updateMidribGuideEnabled(it) },
+                            icon = Icons.Default.Straighten
+                        )
+                    }
+                }
+            }
+
             // About Section
             SettingsSection(title = "About") {
                 SettingsInfoRow(
                     label = "Version",
-                    value = "1.0.0"
+                    value = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
                 )
                 SettingsInfoRow(
                     label = "Build",
-                    value = "Production"
+                    value = BuildConfig.BUILD_TYPE.replaceFirstChar { it.uppercase() }
                 )
             }
 
@@ -397,6 +406,7 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EditableOptionList(
     title: String,
@@ -416,39 +426,43 @@ private fun EditableOptionList(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
-            options.forEach { opt ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(opt, style = MaterialTheme.typography.bodyMedium)
-                    IconButton(onClick = { onRemove(opt) }, modifier = Modifier.size(44.dp)) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "Remove $opt",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                options.forEach { opt ->
+                    InputChip(
+                        selected = false,
+                        onClick = { onRemove(opt) },
+                        label = { Text(opt) },
+                        trailingIcon = {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Remove $opt",
+                                modifier = Modifier.size(InputChipDefaults.IconSize)
+                            )
+                        }
+                    )
                 }
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                label = { Text("Add new") },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = {
-                if (input.isNotBlank()) { onAdd(input.trim()); input = "" }
-            }) {
-                Icon(Icons.Default.Add, contentDescription = "Add", tint = MaterialTheme.colorScheme.primary)
-            }
-        }
+        val submit = { if (input.isNotBlank()) { onAdd(input.trim()); input = "" } }
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it },
+            placeholder = { Text("Add ${title.lowercase().removeSuffix("s")}") },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            trailingIcon = {
+                IconButton(onClick = submit, enabled = input.isNotBlank()) {
+                    Icon(Icons.Default.Add, contentDescription = "Add")
+                }
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+        )
     }
 }
 
@@ -457,16 +471,20 @@ private fun SettingsSection(
     title: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+            modifier = Modifier.padding(start = 8.dp, top = 20.dp, bottom = 8.dp)
         )
-        content()
-        Spacer(modifier = Modifier.height(8.dp))
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(vertical = 8.dp), content = content)
+        }
     }
 }
 
@@ -675,10 +693,21 @@ private fun SettingsInfoRow(
 }
 
 @Composable
+private fun HelpText(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
 private fun SettingsNavigationRow(
     label: String,
     description: String? = null,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    trailingIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Default.ChevronRight,
     onClick: () -> Unit
 ) {
     Row(
@@ -711,8 +740,8 @@ private fun SettingsNavigationRow(
             }
         }
         Icon(
-            imageVector = Icons.Default.ChevronRight,
-            contentDescription = "Navigate",
+            imageVector = trailingIcon,
+            contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

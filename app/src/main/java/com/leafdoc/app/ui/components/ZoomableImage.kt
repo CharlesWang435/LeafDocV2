@@ -36,7 +36,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.leafdoc.app.ui.theme.LeafAccent
+import kotlinx.coroutines.launch
+
+private const val MAX_ZOOM = 8f
+private const val ZOOM_DECODE_PX = 4096
 
 /**
  * Fullscreen zoomable and pannable image viewer dialog.
@@ -137,7 +148,8 @@ fun ZoomableImageDialog(
                         .navigationBarsPadding()
                         .padding(bottom = 80.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF4CAF50) // Green
+                        containerColor = LeafAccent,
+                        contentColor = Color.Black
                     ),
                     shape = RoundedCornerShape(24.dp),
                     elevation = ButtonDefaults.buttonElevation(
@@ -173,19 +185,31 @@ private fun ZoomableImageContent(
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    fun clampOffset(o: Offset, s: Float): Offset {
+        val maxX = (s - 1f) * containerSize.width / 2
+        val maxY = (s - 1f) * containerSize.height / 2
+        return Offset(o.x.coerceIn(-maxX, maxX), o.y.coerceIn(-maxY, maxY))
+    }
 
     val state = rememberTransformableState { zoomChange, offsetChange, _ ->
-        val newScale = (scale * zoomChange).coerceIn(1f, 5f)
-
-        // Calculate max offset based on actual container size
-        val maxOffsetX = (newScale - 1f) * containerSize.width / 2
-        val maxOffsetY = (newScale - 1f) * containerSize.height / 2
-
+        val newScale = (scale * zoomChange).coerceIn(1f, MAX_ZOOM)
         scale = newScale
-        offset = Offset(
-            x = (offset.x + offsetChange.x).coerceIn(-maxOffsetX, maxOffsetX),
-            y = (offset.y + offsetChange.y).coerceIn(-maxOffsetY, maxOffsetY)
-        )
+        offset = clampOffset(offset + offsetChange, newScale)
+    }
+
+    // Decode well above screen size so zooming in shows real detail instead of an enlarged
+    // screen-sized bitmap. INEXACT never upscales small images; 4096 keeps memory bounded
+    // (hardware bitmaps live in GPU memory, not the Java heap).
+    val request = remember(imagePath) {
+        ImageRequest.Builder(context)
+            .data(imagePath)
+            .size(ZOOM_DECODE_PX)
+            .precision(Precision.INEXACT)
+            .crossfade(true)
+            .build()
     }
 
     Box(
@@ -195,19 +219,22 @@ private fun ZoomableImageContent(
             .pointerInput(Unit) {
                 detectTapGestures(
                     onDoubleTap = { tapOffset ->
-                        // Double tap to toggle zoom between 1x and 3x
-                        if (scale > 1.5f) {
-                            scale = 1f
-                            offset = Offset.Zero
-                        } else {
-                            scale = 3f
-                            // Center zoom on tap location
-                            val centerX = size.width / 2f
-                            val centerY = size.height / 2f
-                            offset = Offset(
-                                x = (centerX - tapOffset.x) * (scale - 1) / scale,
-                                y = (centerY - tapOffset.y) * (scale - 1) / scale
-                            )
+                        // Double tap animates between 1x and 3x, centred on the tap point.
+                        val startScale = scale
+                        val startOffset = offset
+                        val targetScale = if (scale > 1.5f) 1f else 3f
+                        val targetOffset = if (targetScale == 1f) Offset.Zero else clampOffset(
+                            Offset(
+                                (size.width / 2f - tapOffset.x) * (targetScale - 1),
+                                (size.height / 2f - tapOffset.y) * (targetScale - 1)
+                            ),
+                            targetScale
+                        )
+                        scope.launch {
+                            animate(0f, 1f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { t, _ ->
+                                scale = startScale + (targetScale - startScale) * t
+                                offset = startOffset + (targetOffset - startOffset) * t
+                            }
                         }
                     }
                 )
@@ -216,7 +243,7 @@ private fun ZoomableImageContent(
         contentAlignment = Alignment.Center
     ) {
         AsyncImage(
-            model = imagePath,
+            model = request,
             contentDescription = "Zoomable image",
             modifier = Modifier
                 .fillMaxSize()

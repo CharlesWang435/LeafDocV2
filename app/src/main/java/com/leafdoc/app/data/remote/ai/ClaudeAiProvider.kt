@@ -8,6 +8,7 @@ import com.google.gson.annotations.SerializedName
 import com.leafdoc.app.data.model.DiseaseInfo
 import com.leafdoc.app.data.model.DiseaseSeverity
 import com.leafdoc.app.data.model.DiagnosisDisplay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -21,7 +22,7 @@ import javax.inject.Singleton
 
 /**
  * Anthropic Claude AI provider implementation.
- * Uses Claude 3.5 Sonnet for detailed, nuanced corn leaf disease diagnosis.
+ * Uses Claude Sonnet 5 for detailed, nuanced corn leaf disease diagnosis.
  */
 @Singleton
 class ClaudeAiProvider @Inject constructor(
@@ -42,7 +43,9 @@ class ClaudeAiProvider @Inject constructor(
         bitmap: Bitmap,
         promptText: String,
         latitude: Double?,
-        longitude: Double?
+        longitude: Double?,
+        temperature: Float,
+        maxTokens: Int
     ): Result<DiagnosisDisplay> = withContext(Dispatchers.IO) {
         return@withContext try {
             // Convert bitmap to base64
@@ -51,7 +54,7 @@ class ClaudeAiProvider @Inject constructor(
             // Build Claude API request
             val requestBody = ClaudeRequest(
                 model = CLAUDE_MODEL,
-                maxTokens = 2048,
+                maxTokens = maxTokens,
                 messages = listOf(
                     ClaudeMessage(
                         role = "user",
@@ -84,19 +87,26 @@ class ClaudeAiProvider @Inject constructor(
                 .post(requestBodyJson.toRequestBody("application/json".toMediaType()))
                 .build()
 
-            okHttpClient.newCall(request).execute().use { response ->
-                val responseBody = response.body?.string()
-                    ?: throw Exception("Empty response from Claude")
-
-                if (!response.isSuccessful) {
-                    Timber.e("Claude API error: ${response.code} - $responseBody")
-                    throw Exception("Claude API error: ${response.code} - ${response.message}")
+            val responseBody = retryWithBackoff {
+                okHttpClient.newCall(request).await().use { response ->
+                    val body = response.body?.string()
+                        ?: throw Exception("Empty response from Claude")
+                    if (isRetryableStatus(response.code)) {
+                        throw RetryableHttpException(response.code, "Claude API busy (${response.code})")
+                    }
+                    if (!response.isSuccessful) {
+                        Timber.e("Claude API error: ${response.code} ${response.message}")
+                        throw Exception("Claude API error: ${response.code} - ${response.message}")
+                    }
+                    body
                 }
-
-                Timber.d("Claude response: $responseBody")
-
-                parseClaudeResponse(sessionId, responseBody)
             }
+
+            Timber.d("Claude response received (%d chars)", responseBody.length)
+
+            parseClaudeResponse(sessionId, responseBody)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.e(e, "Failed to analyze leaf image with Claude")
             Result.failure(e)
@@ -202,6 +212,8 @@ private data class ClaudeRequest(
     val model: String,
     @SerializedName("max_tokens")
     val maxTokens: Int,
+    // No `temperature` field: Claude Sonnet 5 rejects sampling parameters with a 400, so the
+    // template temperature is intentionally not forwarded to this provider.
     val messages: List<ClaudeMessage>,
     // Current Claude models run adaptive thinking when this is omitted, which shares the
     // max_tokens budget with the answer and can truncate the JSON. This task needs a

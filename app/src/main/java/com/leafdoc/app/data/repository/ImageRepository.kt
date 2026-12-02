@@ -37,6 +37,10 @@ class ImageRepository @Inject constructor(
         // 95% quality is visually identical to 100% but ~40% smaller file size
         private const val DEFAULT_JPEG_QUALITY = 95
         private const val THUMBNAIL_QUALITY = 80
+        private const val MAX_STITCH_SIDE = 6000
+        // Above this pixel count a JPEG→JPEG export byte-copies the original instead of
+        // decoding it into a (potentially 200+ MB) bitmap and re-encoding it.
+        private const val BYTE_COPY_PIXELS = 24_000_000L
     }
 
     private val segmentsDir: File by lazy {
@@ -49,6 +53,14 @@ class ImageRepository @Inject constructor(
 
     private val thumbnailDir: File by lazy {
         File(context.cacheDir, "thumbnails").apply { mkdirs() }
+    }
+
+    // Load-bearing display/AI proxies for masters Android can't decode (TIFF) live in
+    // filesDir, NOT cacheDir: the OS evicts cacheDir under storage pressure and
+    // clearThumbnailCache() wipes it, which would leave a TIFF segment permanently
+    // unviewable and un-diagnosable. These are persistent app data, not throwaway cache.
+    private val proxyDir: File by lazy {
+        File(context.filesDir, "proxies").apply { mkdirs() }
     }
 
     suspend fun saveSegmentImage(
@@ -171,7 +183,8 @@ class ImageRepository @Inject constructor(
         // so keep it reasonably large rather than a tiny thumbnail.
         maxSize: Int = 1024
     ): String = withContext(Dispatchers.IO) {
-        val thumbnailFile = File(thumbnailDir, "thumb_${sessionId}_${segmentIndex}_${dateFormat.format(Date())}.jpg")
+        // Persisted in proxyDir (filesDir), not thumbnailDir (cacheDir) — see proxyDir docs.
+        val thumbnailFile = File(proxyDir, "thumb_${sessionId}_${segmentIndex}_${dateFormat.format(Date())}.jpg")
 
         val scale = (maxOf(bitmap.width, bitmap.height) / maxSize).coerceAtLeast(1)
         val thumb = if (scale > 1) {
@@ -186,6 +199,27 @@ class ImageRepository @Inject constructor(
         if (thumb != bitmap) thumb.recycle()
 
         thumbnailFile.absolutePath
+    }
+
+    /**
+     * Writes a transient, downsampled JPEG preview of an in-memory capture to the cache and
+     * returns its path. Used by Simple-mode review so the overlay can render the capture via
+     * Coil (off a file) instead of holding the live full-res bitmap in composition — which would
+     * crash if the ViewModel recycled it mid-draw. Caller is responsible for deleting it.
+     */
+    suspend fun saveReviewPreview(bitmap: Bitmap, maxSize: Int = 1600): String = withContext(Dispatchers.IO) {
+        val file = File(context.cacheDir, "review_${System.nanoTime()}.jpg")
+        val scale = (maxOf(bitmap.width, bitmap.height) / maxSize).coerceAtLeast(1)
+        val preview = if (scale > 1) {
+            Bitmap.createScaledBitmap(bitmap, bitmap.width / scale, bitmap.height / scale, true)
+        } else {
+            bitmap
+        }
+        FileOutputStream(file).use { out ->
+            preview.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        }
+        if (preview != bitmap) preview.recycle()
+        file.absolutePath
     }
 
     suspend fun createThumbnail(
@@ -219,22 +253,29 @@ class ImageRepository @Inject constructor(
         thumbnailFile.absolutePath
     }
 
+    /**
+     * Decodes a frame for stitching/processing. Full-sensor captures (50–200 MP) are subsampled
+     * so their long side stays ≤ [MAX_STITCH_SIDE]; decoding several at full size would OOM.
+     * Standard ~12 MP frames are below the cap and decode at full resolution.
+     */
     suspend fun loadBitmap(imagePath: String): Bitmap? = withContext(Dispatchers.IO) {
-        try {
-            BitmapFactory.decodeFile(imagePath)
-        } catch (e: Exception) {
-            null
-        }
+        decodeCapped(imagePath)
     }
 
     suspend fun loadBitmaps(imagePaths: List<String>): List<Bitmap> = withContext(Dispatchers.IO) {
-        imagePaths.mapNotNull { path ->
-            try {
-                BitmapFactory.decodeFile(path)
-            } catch (e: Exception) {
-                null
-            }
-        }
+        imagePaths.mapNotNull { decodeCapped(it) }
+    }
+
+    private fun decodeCapped(path: String): Bitmap? = try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > MAX_STITCH_SIDE) sample *= 2
+        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+    } catch (e: Exception) {
+        null
+    } catch (e: OutOfMemoryError) {
+        null
     }
 
     suspend fun exportImage(
@@ -255,10 +296,20 @@ class ImageRepository @Inject constructor(
             return@withContext exportRawBytes(sourceFile, "$base.$srcExt", mime, settings)
         }
 
-        val bitmap = BitmapFactory.decodeFile(imagePath) ?: return@withContext null
-
         val fileName = customFileName
             ?: "LeafDoc_${dateFormat.format(Date())}.${settings.format.extension}"
+
+        // Full-sensor JPEGs exported as JPEG: copy the original bytes (lossless, keeps EXIF,
+        // no giant bitmap). Smaller images still go through the re-encode path below.
+        if ((srcExt == "jpg" || srcExt == "jpeg") && settings.format == ImageFormat.JPEG) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(imagePath, bounds)
+            if (bounds.outWidth.toLong() * bounds.outHeight > BYTE_COPY_PIXELS) {
+                return@withContext exportRawBytes(sourceFile, fileName, "image/jpeg", settings)
+            }
+        }
+
+        val bitmap = BitmapFactory.decodeFile(imagePath) ?: return@withContext null
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -448,6 +499,11 @@ class ImageRepository @Inject constructor(
         stitchedDir.listFiles()?.filter { it.name.contains(sessionId) }?.forEach {
             it.delete()
         }
+
+        // Delete the session's display/AI proxies (filenames are thumb_<sessionId>_...)
+        proxyDir.listFiles()?.filter { it.name.contains(sessionId) }?.forEach {
+            it.delete()
+        }
     }
 
     suspend fun deleteImage(imagePath: String) = withContext(Dispatchers.IO) {
@@ -457,7 +513,8 @@ class ImageRepository @Inject constructor(
     suspend fun getStorageUsage(): StorageInfo = withContext(Dispatchers.IO) {
         val segmentsSize = segmentsDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
         val stitchedSize = stitchedDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        val thumbnailSize = thumbnailDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        val thumbnailSize = (thumbnailDir.walkTopDown() + proxyDir.walkTopDown())
+            .filter { it.isFile }.sumOf { it.length() }
 
         StorageInfo(
             segmentsBytes = segmentsSize,
@@ -468,6 +525,8 @@ class ImageRepository @Inject constructor(
     }
 
     suspend fun clearThumbnailCache() = withContext(Dispatchers.IO) {
+        // Only the throwaway 256px thumbnails. Do NOT touch proxyDir — those are the only
+        // renderable copy of TIFF segments and deleting them is permanent data loss.
         thumbnailDir.deleteRecursively()
         thumbnailDir.mkdirs()
     }

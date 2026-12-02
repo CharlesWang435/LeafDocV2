@@ -8,6 +8,7 @@ import com.google.gson.annotations.SerializedName
 import com.leafdoc.app.data.model.DiseaseInfo
 import com.leafdoc.app.data.model.DiseaseSeverity
 import com.leafdoc.app.data.model.DiagnosisDisplay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -41,7 +42,9 @@ class ChatGptAiProvider @Inject constructor(
         bitmap: Bitmap,
         promptText: String,
         latitude: Double?,
-        longitude: Double?
+        longitude: Double?,
+        temperature: Float,
+        maxTokens: Int
     ): Result<DiagnosisDisplay> = withContext(Dispatchers.IO) {
         return@withContext try {
             // Convert bitmap to base64
@@ -67,8 +70,8 @@ class ChatGptAiProvider @Inject constructor(
                         )
                     )
                 ),
-                maxTokens = 2048,
-                temperature = 0.2
+                maxTokens = maxTokens,
+                temperature = temperature.toDouble()
             )
 
             val requestBodyJson = gson.toJson(requestBody)
@@ -80,19 +83,26 @@ class ChatGptAiProvider @Inject constructor(
                 .post(requestBodyJson.toRequestBody("application/json".toMediaType()))
                 .build()
 
-            okHttpClient.newCall(request).execute().use { response ->
-                val responseBody = response.body?.string()
-                    ?: throw Exception("Empty response from OpenAI")
-
-                if (!response.isSuccessful) {
-                    Timber.e("OpenAI API error: ${response.code} - $responseBody")
-                    throw Exception("OpenAI API error: ${response.code} - ${response.message}")
+            val responseBody = retryWithBackoff {
+                okHttpClient.newCall(request).await().use { response ->
+                    val body = response.body?.string()
+                        ?: throw Exception("Empty response from OpenAI")
+                    if (isRetryableStatus(response.code)) {
+                        throw RetryableHttpException(response.code, "OpenAI API busy (${response.code})")
+                    }
+                    if (!response.isSuccessful) {
+                        Timber.e("OpenAI API error: ${response.code} ${response.message}")
+                        throw Exception("OpenAI API error: ${response.code} - ${response.message}")
+                    }
+                    body
                 }
-
-                Timber.d("OpenAI response: $responseBody")
-
-                parseOpenAiResponse(sessionId, responseBody)
             }
+
+            Timber.d("OpenAI response received (%d chars)", responseBody.length)
+
+            parseOpenAiResponse(sessionId, responseBody)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.e(e, "Failed to analyze leaf image with ChatGPT")
             Result.failure(e)

@@ -16,7 +16,10 @@ import com.leafdoc.app.stitching.StitchResult
 import com.leafdoc.app.util.LocationData
 import com.leafdoc.app.util.LocationManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -50,8 +53,14 @@ class CameraViewModel @Inject constructor(
     private val _showManualAlignment = MutableStateFlow(false)
     val showManualAlignment: StateFlow<Boolean> = _showManualAlignment.asStateFlow()
 
-    private val _alignmentBitmaps = MutableStateFlow<List<Bitmap>>(emptyList())
-    val alignmentBitmaps: StateFlow<List<Bitmap>> = _alignmentBitmaps.asStateFlow()
+    // Decoded full-res images used ONLY for offset detection / preview / stitching. Never rendered
+    // by the UI — the alignment screen renders [alignmentPaths] via Coil — so recycling these in
+    // clearAlignmentBitmaps() can't race composition.
+    private var alignmentBitmaps: List<Bitmap> = emptyList()
+
+    // Display paths the alignment screen renders (kept index-aligned with alignmentBitmaps).
+    private val _alignmentPaths = MutableStateFlow<List<String>>(emptyList())
+    val alignmentPaths: StateFlow<List<String>> = _alignmentPaths.asStateFlow()
 
     val overlapPercentage: StateFlow<Int> = preferencesManager.overlapGuidePercentage
         .stateIn(viewModelScope, SharingStarted.Eagerly, 10)
@@ -70,7 +79,7 @@ class CameraViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, 50)
 
     val midribGuideEnabled: StateFlow<Boolean> = preferencesManager.midribGuideEnabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _midribGuidePosition = MutableStateFlow(0.5f)
     val midribGuidePosition: StateFlow<Float> = _midribGuidePosition.asStateFlow()
@@ -88,7 +97,10 @@ class CameraViewModel @Inject constructor(
     val cropRectEnabled: StateFlow<Boolean> = _cropRectEnabled.asStateFlow()
 
     // ---- Simple (fast field) capture mode ----
-    private val _simpleMode = MutableStateFlow(false)
+    // Single-image ("Simple") capture is the camera's home state: the shutter is live as soon as
+    // the camera opens. Multi-frame sessions are chosen with the mode switch above the shutter
+    // and start on the first capture (no start dialog).
+    private val _simpleMode = MutableStateFlow(true)
     val simpleMode: StateFlow<Boolean> = _simpleMode.asStateFlow()
 
     private val _simpleFarmerId = MutableStateFlow("")
@@ -111,9 +123,17 @@ class CameraViewModel @Inject constructor(
     val treatmentOptions: StateFlow<List<String>> = preferencesManager.treatmentOptions
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    // The captured image awaiting Retake/Export review in Simple mode.
+    // The captured image awaiting Retake/Export review in Simple mode. The bitmap is kept ONLY
+    // for export; the review overlay renders [pendingReviewPath] via Coil instead of the live
+    // bitmap, so recycling it on retake/export can't crash composition.
     private val _pendingCapture = MutableStateFlow<CapturedImage?>(null)
     val pendingCapture: StateFlow<CapturedImage?> = _pendingCapture.asStateFlow()
+
+    // File path the review overlay renders (the on-disk capture, or a temp preview written from
+    // an in-memory standard capture). Cleaned up on retake/export/mode-exit.
+    private val _pendingReviewPath = MutableStateFlow<String?>(null)
+    val pendingReviewPath: StateFlow<String?> = _pendingReviewPath.asStateFlow()
+    private var pendingTempPreview: java.io.File? = null
 
     private val exportSettings: StateFlow<ExportSettings> = preferencesManager.exportSettings
         .stateIn(viewModelScope, SharingStarted.Eagerly, ExportSettings())
@@ -126,6 +146,34 @@ class CameraViewModel @Inject constructor(
         loadSettings()
         observeLocation()
         loadMidribSettings()
+        // Pre-fill the capture details from Settings → Default Farmer/Field ID.
+        viewModelScope.launch {
+            val farmer = preferencesManager.farmerId.first()
+            val field = preferencesManager.fieldId.first()
+            if (_simpleFarmerId.value.isEmpty()) _simpleFarmerId.value = farmer
+            if (_simpleFieldId.value.isEmpty()) _simpleFieldId.value = field
+        }
+    }
+
+    /**
+     * Switches between single-image and multi-frame capture. Ignored while a multi-frame
+     * session is in progress (finish or discard it first).
+     */
+    fun setSingleMode(single: Boolean) {
+        if (_uiState.value.sessionActive) return
+        if (!single) clearPendingReview()
+        _simpleMode.value = single
+    }
+
+    /**
+     * Makes sure a multi-frame session exists before a capture is saved into it, creating one
+     * from the current capture details if needed. Returns false if it couldn't be created.
+     */
+    suspend fun ensureSessionStarted(): Boolean {
+        if (currentSession != null && _uiState.value.sessionActive) return true
+        return createSessionNow(
+            _simpleFarmerId.value, _simpleFieldId.value, _simpleTreatment.value, _simpleLeafNumber.value
+        )
     }
 
     private fun loadSettings() {
@@ -164,18 +212,43 @@ class CameraViewModel @Inject constructor(
         }
     }
 
-    private fun observeLocation() {
+    private fun observeLocation() = refreshLocation()
+
+    /**
+     * (Re)fetch the GPS fix. Called at startup and again once location permission is granted —
+     * on first launch the startup call runs before the user has answered the permission prompt.
+     */
+    fun refreshLocation() {
         viewModelScope.launch {
             try {
-                currentLocation = locationManager.getCurrentLocation()
+                locationManager.getCurrentLocation()?.let { currentLocation = it }
             } catch (e: Exception) {
                 // Location not available
             }
         }
     }
 
+    /** Make a last attempt at a GPS fix before a session/capture is saved without one. */
+    private suspend fun ensureLocation() {
+        if (currentLocation != null) return
+        try {
+            withTimeoutOrNull(3_000) { locationManager.getCurrentLocation() }?.let { currentLocation = it }
+        } catch (e: Exception) {
+            // Location not available
+        }
+    }
+
+    /** Whether to vibrate on capture (Settings → "Vibrate on capture"). */
+    val vibrateOnCapture: StateFlow<Boolean> = preferencesManager.vibrateOnCapture
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
     fun startNewSession(farmerId: String = "", fieldId: String = "", treatment: String = "", leafNumber: Int = 1) {
-        viewModelScope.launch {
+        viewModelScope.launch { createSessionNow(farmerId, fieldId, treatment, leafNumber) }
+    }
+
+    private suspend fun createSessionNow(farmerId: String, fieldId: String, treatment: String, leafNumber: Int): Boolean {
+        run {
+            ensureLocation()
             try {
                 currentSession = sessionRepository.createSession(
                     farmerId = farmerId,
@@ -192,13 +265,14 @@ class CameraViewModel @Inject constructor(
                 _uiState.update { it.copy(
                     sessionActive = true,
                     sessionId = currentSession?.id,
-                    segmentCount = 0,
-                    message = "Session started. Capture first segment."
+                    segmentCount = 0
                 )}
+                return true
             } catch (e: Exception) {
                 _uiState.update { it.copy(
                     error = "Failed to start session: ${e.message}"
                 )}
+                return false
             }
         }
     }
@@ -251,11 +325,16 @@ class CameraViewModel @Inject constructor(
                     val sourceBitmap = capturedImage.bitmap
                         ?: throw Exception("Captured image has no bitmap")
 
-                    // Crop the captured image according to the crop rectangle (if enabled)
-                    croppedBitmap = if (_cropRectEnabled.value) {
-                        cropBitmap(sourceBitmap, _cropRect.value)
-                    } else {
-                        sourceBitmap.copy(sourceBitmap.config ?: Bitmap.Config.ARGB_8888, false)
+                    // Crop the captured image according to the crop rectangle (if enabled).
+                    // Full-size bitmap work runs off the main thread so the shutter never hitches.
+                    val cropEnabled = _cropRectEnabled.value
+                    val rect = _cropRect.value
+                    croppedBitmap = withContext(Dispatchers.Default) {
+                        if (cropEnabled) {
+                            cropBitmap(sourceBitmap, rect)
+                        } else {
+                            sourceBitmap.copy(sourceBitmap.config ?: Bitmap.Config.ARGB_8888, false)
+                        }
                     }
 
                     // Save in the user-selected capture format
@@ -343,19 +422,14 @@ class CameraViewModel @Inject constructor(
     /**
      * Crops a bitmap according to the given crop rectangle.
      *
-     * The crop rectangle is defined as fractions (0-1) of the preview view.
-     * Since the preview uses FILL_CENTER scaling, parts of the camera image
-     * may be cropped to fill the screen. We need to account for this when
-     * mapping the crop rectangle to the actual captured image.
+     * The crop rectangle is defined as fractions (0-1) of the whole PreviewView. The preview
+     * uses FIT_CENTER scaling: the entire captured image is visible, centered, with letterbox
+     * bars on one axis. So we:
+     * 1. Work out the band of the view the image occupies (and the bar size on each side)
+     * 2. Map each crop edge from view-fraction to image-fraction by removing that offset/scale
      *
-     * With FILL_CENTER:
-     * - If image is wider than screen: sides of image are cropped, full height visible
-     * - If image is taller than screen: top/bottom of image are cropped, full width visible
-     *
-     * Key insight: The cropRect values (0-1) represent fractions of the VISIBLE preview area,
-     * not the full captured image. We need to:
-     * 1. Determine which portion of the full image is visible in the preview
-     * 2. Map the crop rectangle (which is relative to this visible portion) to absolute image coordinates
+     * This depends on the PreviewView staying FIT_CENTER and on the crop overlay having the
+     * same bounds as the preview — don't pad/inset either one.
      */
     private fun cropBitmap(source: Bitmap, cropRect: CropRect): Bitmap {
         val imageWidth = source.width.toFloat()
@@ -435,17 +509,21 @@ class CameraViewModel @Inject constructor(
             )}
 
             try {
-                // Load all segment images for alignment preview
-                val bitmaps = segments.mapNotNull { segment ->
-                    imageRepository.loadBitmap(segment.imagePath)
+                // Load each segment's full-res bitmap for stitching, keeping its display path
+                // index-aligned (drop any segment whose bitmap fails to decode so counts match).
+                val loaded = segments.mapNotNull { segment ->
+                    imageRepository.loadBitmap(segment.imagePath)?.let { bmp ->
+                        bmp to (segment.thumbnailPath ?: segment.imagePath)
+                    }
                 }
 
-                if (bitmaps.isEmpty()) {
+                if (loaded.isEmpty()) {
                     throw Exception("Failed to load segment images")
                 }
 
-                // Store bitmaps for alignment screen
-                _alignmentBitmaps.value = bitmaps
+                // Bitmaps stay internal for stitching; paths drive the UI.
+                alignmentBitmaps = loaded.map { it.first }
+                _alignmentPaths.value = loaded.map { it.second }
 
                 _uiState.update { it.copy(
                     isProcessing = false,
@@ -508,7 +586,7 @@ class CameraViewModel @Inject constructor(
         _simpleFieldId.value = fieldId
         _simpleTreatment.value = treatment
         _simpleLeafNumber.value = leafNumber.coerceAtLeast(1)
-        _pendingCapture.value = null
+        clearPendingReview()
         _simpleMode.value = true
         _uiState.update { it.copy(message = "Simple mode — set details, then capture") }
     }
@@ -521,10 +599,32 @@ class CameraViewModel @Inject constructor(
     /** Holds a freshly captured image for Retake/Export review. */
     fun onSimpleCaptured(image: CapturedImage) {
         _pendingCapture.value = image
+        viewModelScope.launch {
+            // Resolve a file path for the review overlay: the on-disk capture if we have one,
+            // otherwise a temp preview written from the in-memory bitmap.
+            pendingTempPreview?.delete()
+            pendingTempPreview = null
+            val path = when {
+                image.filePath != null -> image.filePath
+                image.bitmap != null -> imageRepository.saveReviewPreview(image.bitmap)
+                    .also { pendingTempPreview = java.io.File(it) }
+                else -> null
+            }
+            _pendingReviewPath.value = path
+        }
     }
 
     /** Discards the pending capture and returns to the live camera. */
     fun retakeSimple() {
+        clearPendingReview()
+    }
+
+    /** Releases the pending capture's bitmap + temp preview and resets review state. */
+    private fun clearPendingReview() {
+        pendingTempPreview?.delete()
+        pendingTempPreview = null
+        _pendingReviewPath.value = null
+        // Safe to recycle: the overlay renders the file path above, never this bitmap.
         _pendingCapture.value?.bitmap?.let { if (!it.isRecycled) it.recycle() }
         _pendingCapture.value = null
     }
@@ -534,6 +634,7 @@ class CameraViewModel @Inject constructor(
         viewModelScope.launch {
             val image = _pendingCapture.value ?: return@launch
             _uiState.update { it.copy(isProcessing = true, message = "Saving & exporting...") }
+            ensureLocation()
             try {
                 val farmerId = _simpleFarmerId.value
                 val fieldId = _simpleFieldId.value
@@ -595,9 +696,8 @@ class CameraViewModel @Inject constructor(
                     simpleFileName(farmerId, fieldId, treatment, leaf, settings.format.extension)
                 )
 
-                // 4. Clear pending, ready for next leaf
-                image.bitmap?.let { if (!it.isRecycled) it.recycle() }
-                _pendingCapture.value = null
+                // 4. Clear pending (recycles the bitmap + deletes the temp preview), ready for next leaf
+                clearPendingReview()
 
                 _uiState.update { it.copy(
                     isProcessing = false,
@@ -688,7 +788,7 @@ class CameraViewModel @Inject constructor(
      * Called from alignment screen when user taps "Auto Align".
      */
     suspend fun getAutoAlignOffsets(): List<Int> {
-        val bitmaps = _alignmentBitmaps.value
+        val bitmaps = alignmentBitmaps
         if (bitmaps.isEmpty()) return emptyList()
 
         val searchTolerance = midribSearchTolerance.value / 100f
@@ -700,7 +800,7 @@ class CameraViewModel @Inject constructor(
      * Called from alignment screen for live preview updates.
      */
     suspend fun generatePreview(offsets: List<Int>): Bitmap? {
-        val bitmaps = _alignmentBitmaps.value
+        val bitmaps = alignmentBitmaps
         if (bitmaps.isEmpty()) return null
 
         val overlapPercent = overlapPercentage.value / 100f
@@ -719,7 +819,7 @@ class CameraViewModel @Inject constructor(
     fun confirmAlignment(offsets: List<Int>) {
         viewModelScope.launch {
             val session = currentSession ?: return@launch
-            val bitmaps = _alignmentBitmaps.value
+            val bitmaps = alignmentBitmaps
 
             if (bitmaps.isEmpty()) {
                 _uiState.update { it.copy(error = "No images to stitch") }
@@ -804,19 +904,23 @@ class CameraViewModel @Inject constructor(
      * Clears and recycles alignment bitmaps to free memory.
      */
     private fun clearAlignmentBitmaps() {
-        _alignmentBitmaps.value.forEach { bitmap ->
+        alignmentBitmaps.forEach { bitmap ->
             if (!bitmap.isRecycled) {
                 bitmap.recycle()
             }
         }
-        _alignmentBitmaps.value = emptyList()
+        alignmentBitmaps = emptyList()
+        _alignmentPaths.value = emptyList()
     }
 
     fun cancelSession() {
         viewModelScope.launch {
             currentSession?.let { session ->
-                sessionRepository.deleteSession(session.id)
+                // Files first, then the row: if this is interrupted, the row still points at
+                // the (now-gone) files and the gallery falls back gracefully. The reverse order
+                // would orphan the files forever — the deleted row was their only record.
                 imageRepository.deleteSessionImages(session.id)
+                sessionRepository.deleteSession(session.id)
             }
 
             currentSession = null
