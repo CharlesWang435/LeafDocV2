@@ -6,7 +6,7 @@ This folder holds the handheld imaging enclosure that the LeafDoc app is built a
 <img src="images/assembly-closed.webp" width="720" alt="CAD view of the LeafStudio lightbox, closed, with a phone clamped on the lid and the pull handle on the right"/>
 </div>
 
-**Status (2026-11-20):** Proto 1, in build. The goal is two fully working, hand-assembled units before Thanksgiving 2026, then refining the design so it can be sold. Everything here reflects the CAD as of 2026-11-18 (centred latch with a retainer cap, product renamed from LeafSpec RGB to **LeafStudio**).
+**Status (2026-12-02):** Proto 1, in build. The goal is two fully working, hand-assembled units, then refining the design so it can be sold. Everything here reflects the CAD as of 2026-12-01 (Fusion version 20): centred latch with a retainer cap, product renamed from LeafSpec RGB to **LeafStudio**, stronger box pivot brackets and a Ø19 camera hole.
 
 ---
 
@@ -26,7 +26,7 @@ This folder holds the handheld imaging enclosure that the LeafDoc app is built a
 The lightbox gives any smartphone a controlled "studio" for photographing a single leaf:
 
 - The leaf lies on a backlit, diffused **15 × 15 cm window** inside a light-tight box.
-- The phone lies flat on the lid, camera looking straight down through a Ø15 mm hole, so working distance, angle and lighting are the same on every shot.
+- The phone lies flat on the lid, camera looking straight down through a Ø19 mm hole, so working distance, angle and lighting are the same on every shot.
 - The box is **clamped shut at rest**. Pulling the spring-loaded handle opens it so a leaf can be inserted; a push-push latch can hold it open.
 - The LEDs only light when the **power switch is on and the box is closed** (limit switch), which saves battery and removes ambient light from every capture.
 
@@ -60,6 +60,8 @@ The mechanism is the original pull-handle design from the first prototype (a v2 
 - **Box suspension:** each box half (lid = `Top Box`, light box = `Bottom Box`) hangs on a parallelogram of **Link A + Link B** (30 mm pivot centres), so the lid stays parallel to the light box. A **drive link** runs from a pin on the slider to the middle of each Link A. Link A swings about 51° over the stroke.
 - **Stroke → opening:** 16.55 mm of pull opens the box by 38.2 mm. Both halves shift by the same amount in x, so the lid lifts straight up relative to the light box.
 - **Leverage changes a lot over the stroke:** about 6.3 mm of opening per mm of pull near closed, 2.5 mid-stroke and 0.9 in the last 0.5 mm. This explains why the old prototype snapped shut hard and stuck at full pull. The springs below are arranged to deal with it.
+
+**Box pivot brackets (2026-11-30):** each box hangs on two bracket plates (cheeks, 3.6 mm thick) at its handle end, with Ø2.6 holes for the Link A and Link B box pivot screws. On the first build the M3 screws split the plastic around these holes (only 0.7–1.7 mm of wall). Every hole now has an **Ø8 boss** (`spr_boss_r` 4, about 2.7 mm of wall) and every cheek root has an **R3 fillet** (`cheek_root_r`). The Link B screw must be **M3 × 30 + nyloc**: an M3 × 20 only reaches about 1.2 mm into the far cheek.
 
 In Fusion the slider joint is **`v1 Trigger Slider - Guide Rod`**: **−16.547 mm = closed (rest)**, **0 = fully open**.
 
@@ -140,10 +142,11 @@ Coordinates in this section are in the Light Box's own frame, in mm: x across th
 
 ## 5. Phone clamp and cross-slot shuttle
 
-The phone lies on the lid, camera down over the Ø15 hole at lid (0, 6.25), held by the original spring clamp: **Linkage 4** (housing + fixed jaw) and **Linkage 5** (sprung sliding jaw).
+The phone lies on the lid, camera down over the Ø19 hole at lid (0, 6.25) (opened from Ø15 on 2026-11-30, with a 1.5 mm × 45° chamfer on the inside face to cut vignetting), held by the original spring clamp: **Linkage 4** (housing + fixed jaw) and **Linkage 5** (sprung sliding jaw).
 
 - **Cross-slot shuttle:** a 4.8 mm square key runs in a **slot across** the two lid lugs (75.4 × 5.4 mm) and a **slot along** the clamp boss (5.4 × 15.4 mm). The clamp can move x ±35 mm (`cs_tx`) and y ±5 mm (`cs_ty`) but can't rotate, so any phone's lens can be lined up with the hole. More y adjustment comes from sliding the phone in the jaws.
 - **Lock:** an M3 × 25 countersunk screw goes up through the printed **Clamp Knob** (locked to it with a jam nut), through the bottom lug, clamp boss and top lug, into a captive M3 nut in the shuttle flange. Turn the knob to lock or unlock with the phone in place. The key stops 1.5 mm short of the bottom of the stack (`cs_key_gap`) so the screw clamps the lugs, not the key.
+- **Boss fit (2026-12-01):** the Linkage 4 boss has 0.2 mm per side to the lugs. That is deliberate: the knob locks by flexing the lugs onto the boss. A 0.3 mm/side version was printed and was too loose to lock, so it was reverted (`cs_boss_gap_extra` stays 0). If the slide binds, improve the support interface under the lugs or sand the lug undersides lightly; don't add clearance.
 - **Lugs (2026-11-16):** both lugs are **5 mm thick** (`cs_lug_t`, was 3.75) and the **top lug now sticks out as far as the bottom lug** (3 mm of material beside the slot, was 2). Earlier the top lug flexed when the clamp moved. The lugs grew into the gap between them and the clamp boss was thinned to 4.6 mm, so the clamp height, shuttle, knob and screw are unchanged. A 20 mm sloped gusset supports the bottom-lug root.
 - **Jaw fit (2026-11-16):** the Linkage 5 jaw bar is 0.15 mm smaller per side (`jaw_bar_shrink`): 9.45 mm square in a 10.0 mm housing, because the first print was too tight.
 - Interference is clean at all clamp travel corners.
@@ -174,8 +177,8 @@ Printer settings used: Bambu Lab P2S, 0.4 mm nozzle, 0.2 mm layers, PLA-CF. Quan
 
 | File | Qty | Size | Orientation / notes |
 |---|---|---|---|
-| 01_Bottom_box_Light_Box | 1 | 173 × 203 × 41.5 | Rim up, as exported. Re-slice from the STL (older slicer projects are out of date). Underside label reads LEAFSTUDIO. |
-| 02_Lid_Image_Box_2nd_Gen | 1 | 173 × 201.5 × 92.5 | Rim down, as exported. **Support under both clamp lugs**; the gusset is self-supporting. LEAFSTUDIO wordmark on top. |
+| 01_Bottom_box_Light_Box | 1 | 173 × 204 × 41.5 | Rim up, as exported. Re-slice from the STL (older slicer projects are out of date). Underside label reads LEAFSTUDIO. 2026-11-30: pivot bosses + cheek root fillets; 5 walls / 100 % infill on the brackets recommended. |
+| 02_Lid_Image_Box_2nd_Gen | 1 | 173 × 202.5 × 92.5 | Rim down, as exported. **Support with interface layers under both clamp lugs** (flat undersides matter for the clamp slide); the gusset is self-supporting. LEAFSTUDIO wordmark on top. 2026-11-30: pivot bosses + cheek root fillets, camera hole Ø19 with inside chamfer. |
 | 03_Reflective_Panel | 1 | 149.5 × 24.5 × 16 | From the original design. |
 | 04_Lid_bracket_Linkage_4 | 1 | 38.4 × 30 × 70 | Clamp housing + fixed jaw. |
 | 05_Lid_bracket_Linkage_5 | 1 | 47.5 × 30 × 15 | Sliding jaw. |
@@ -212,8 +215,8 @@ Export check: every STL's volume was compared against its CAD body before releas
 | 8 | 6 × 3 mm N52 disc magnets (4 pairs) |
 | ~0.65 m | 1/16 in adhesive felt tape, slit to ~2.5 mm |
 | 3 | Springs: 2 box extension + 1 trigger return (compression) |
-| 12 | M3 × 20 socket head (black): 4 frame pivots, 4 handle mounts, 2 guide-rod mounts, 2 Link B box pivots |
-| 2 + 2 | M3 × 30 socket head (stainless) + nuts: Link A box pivots, springs hook on them |
+| 10 | M3 × 20 socket head (black): 4 frame pivots, 4 handle mounts, 2 guide-rod mounts |
+| 4 + 4 | M3 × 30 socket head + nuts (nyloc for Link B): 2 Link A box pivots (springs hook on them) and 2 Link B box pivots (an M3 × 20 is too short there) |
 | 4 | M3 × 10 button head (LED plate) |
 | 1 | M3 × 25 countersunk (ISO 10642) + 2 M3 hex nuts (clamp lock) |
 | 4 | Ø1.5 drive-link pins (2 mm planned) |
@@ -266,7 +269,8 @@ All pivot and mount screws are M3 socket head with the heads on the same side, t
 | LED plate | `led_count` 11, `led_pitch` 12.5, `led_strip_w` 8, `led_plate_t` 2.5, `led_chan_d` 1.0, `led_chan_hl` 75.2, `led_y_c` 20.5, `led_notch_w` 3 |
 | Diffuser | `dif_sheet_t` 2, `dif_sheet_w` 140, `dif_sheet_l` 150, `dif_lip` 1.4, `dif_ledge` 2.5 |
 | Clamp shuttle | `cs_tx` 35, `cs_ty` 5, `cs_key` 4.8, `cs_clear` 0.3, `cs_ys` −69.5, `cs_lug_end` 9, `cs_lug_hw`, `cs_lug_t` 5, `cs_bot_tip` 5.7, `cs_gus_clear` 1.5, `cs_gus_h` 20, `cs_key_gap` 1.5, `cs_flange_t` 3.5, `cs_nut_af` 5.7, `cs_nut_d` 2.5, `cs_knob_d` 18, `cs_knob_t` 6.6, `cs_knob_nut_d` 2.6 |
-| Clamp jaw | `jaw_bar_shrink` 0.15 |
+| Clamp jaw | `jaw_bar_shrink` 0.15; `cs_boss_gap_extra` 0 (keep at 0) |
+| Box brackets / lid | `spr_boss_r` 4 (pivot hole bosses), `cheek_root_r` 3 (root fillets; layout-time, re-run the feature to change), `cam_hole_d` 19, `cam_chamfer` 1.5 |
 | Branding | `brand_*`, `rev_*`, `lens_ring_*`, `label_sn_depth` (wordmark text is in sketch `Brand - LeafStudio text`) |
 | Animation only | `esn_*`, `spr_*` |
 
@@ -285,14 +289,17 @@ All pivot and mount screws are M3 socket head with the heads on the same side, t
 | 2026-11-16 | From the first test prints: 3 diffuser knubs per side, easier clamp jaw slide, 5 mm lugs with the top lug extended, LED strips re-laid as 11 × 150 mm along the box (strip cuts every 50 mm), wire notches for a converter on the back of the plate; Reflective Panel kept. |
 | 2026-11-17 | Printable copy of the ESN-195-ST strike added (file 20). |
 | 2026-11-18 | Latch catch pulled out of the handle and the strike slipped on the first build: catch and strike moved onto the spring line, strike made part of the trigger (file 20 retired), screwed retainer cap added (file 21), old strike bracket removed. Product renamed **LeafStudio** (lid wordmark and underside label). |
+| 2026-11-30 | Pivot screws cracked the box brackets: Ø8 bosses round the pivot holes and R3 root fillets on both boxes. Camera hole Ø15 → Ø19 with an inside chamfer. A pre-reprint review list was made; the remaining items are in section 13. |
+| 2026-12-01 | Linkage 4 boss clearance tried at 0.3 mm/side: too loose for the knob lock, reverted to 0.2. |
 
 ---
 
 ## 13. Open items
 
-1. Print and test the 2026-11-16 and 2026-11-18 changes (jaw fit, lug stiffness, LED wiring and converter fit; latch: cap window vs. the real jaws, strike hold under load).
+1. Print and test the 2026-11-16, 11-18 and 11-30 changes (jaw fit, lug stiffness, LED wiring and converter fit; latch: cap window vs. the real jaws, strike hold under load; pivot brackets no longer crack; image corners with the Ø19 hole).
 2. Electronics: choose the converter(s), wire the switch and limit switch, measure current and battery life.
 3. Latch: measure spring pull at full open; confirm the real latch point.
 4. Hinge tolerance fixes, **not yet applied**: Link A/B holes → Ø3.4; drive-link pins → 2 mm in Ø2.4 holes; shift the bottom drive link +0.25 mm in y; 0.4 mm chamfer on link edges.
 5. Decide which phone lens is centred over the camera hole.
 6. Confirm the final diffuser sheet size.
+7. Box review items not yet applied (2026-11-30): pivot holes → Ø3.4 clearance + nyloc (teardrop tops) instead of thread-forming; thicker magnet pocket walls (0.8 mm on the lid, 1.4 mm on the light box) + Ø1.5 push-out holes; 0.5 mm bed-edge chamfers on the lid rim against elephant foot; riser base fillets; a wiring path. Test coupons first: bracket, rim corner with magnets, rocker switch window.
