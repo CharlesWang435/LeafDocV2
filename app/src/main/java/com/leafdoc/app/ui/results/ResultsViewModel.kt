@@ -582,9 +582,6 @@ class ResultsViewModel @Inject constructor(
                             error = "Stitching failed: ${stitchResult.message}"
                         )}
                     }
-                    is StitchResult.Progress -> {
-                        // Handle progress if needed
-                    }
                 }
             } catch (e: Exception) {
                 clearAlignmentBitmaps()

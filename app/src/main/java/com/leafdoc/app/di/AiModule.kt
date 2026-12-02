@@ -22,9 +22,13 @@ object AiModule {
 
     @Provides
     @Singleton
-    fun provideGeminiAiProvider(gson: Gson): GeminiAiProvider {
+    fun provideGeminiAiProvider(
+        gson: Gson,
+        okHttpClient: OkHttpClient
+    ): GeminiAiProvider {
         return GeminiAiProvider(
             gson = gson,
+            okHttpClient = okHttpClient,
             apiKey = BuildConfig.GEMINI_API_KEY
         )
     }

@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.hilt.android)
     alias(libs.plugins.ksp)
@@ -18,12 +17,18 @@ val localProperties = Properties().apply {
 
 android {
     namespace = "com.leafdoc.app"
-    compileSdk = 35
+    // Compose 1.13+ requires compiling against API 37.1 or later (a minor SDK release).
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.leafdoc.app"
         minSdk = 26
-        targetSdk = 35
+        // Google Play requires API 36+ for new apps and updates since 2026-08-31.
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
 
@@ -74,12 +79,6 @@ android {
     }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-    }
-}
-
 // Room schema export location for migrations
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
@@ -107,7 +106,7 @@ dependencies {
     // Hilt DI
     implementation(libs.hilt.android)
     ksp(libs.hilt.android.compiler)
-    implementation(libs.hilt.navigation.compose)
+    implementation(libs.hilt.lifecycle.viewmodel.compose)
 
     // Room Database
     implementation(libs.room.runtime)
@@ -144,9 +143,6 @@ dependencies {
 
     // Logging
     implementation(libs.timber)
-
-    // Google Generative AI (Gemini)
-    implementation(libs.generativeai)
 
     // Testing
     testImplementation(libs.junit)

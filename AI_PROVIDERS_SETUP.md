@@ -19,7 +19,7 @@ Only providers with a key present are selectable; the rest are shown with a **NO
 
 | Provider | Model ID in code | Source file | Default |
 | --- | --- | --- | --- |
-| Google Gemini | `gemini-2.5-flash` | `GeminiAiProvider.kt` | Yes |
+| Google Gemini | `gemini-3.6-flash` | `GeminiAiProvider.kt` | Yes |
 | Anthropic Claude | `claude-sonnet-5` | `ClaudeAiProvider.kt` | No |
 | OpenAI | `gpt-4o` | `ChatGptAiProvider.kt` | No |
 

@@ -10,9 +10,6 @@ import com.leafdoc.app.data.model.*
 import com.leafdoc.app.data.preferences.UserPreferencesManager
 import com.leafdoc.app.data.repository.ImageRepository
 import com.leafdoc.app.data.repository.LeafSessionRepository
-import com.leafdoc.app.stitching.MidribAligner
-import com.leafdoc.app.stitching.SimpleStitcher
-import com.leafdoc.app.stitching.StitchResult
 import com.leafdoc.app.util.LocationData
 import com.leafdoc.app.util.LocationManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -43,24 +40,8 @@ class CameraViewModel @Inject constructor(
     private val _cropRect = MutableStateFlow(CropRect())
     val cropRect: StateFlow<CropRect> = _cropRect.asStateFlow()
 
-    private val simpleStitcher = SimpleStitcher()
-    private val midribAligner = MidribAligner()
-
     private var currentSession: LeafSession? = null
     private var currentLocation: LocationData? = null
-
-    // Manual alignment state
-    private val _showManualAlignment = MutableStateFlow(false)
-    val showManualAlignment: StateFlow<Boolean> = _showManualAlignment.asStateFlow()
-
-    // Decoded full-res images used ONLY for offset detection / preview / stitching. Never rendered
-    // by the UI — the alignment screen renders [alignmentPaths] via Coil — so recycling these in
-    // clearAlignmentBitmaps() can't race composition.
-    private var alignmentBitmaps: List<Bitmap> = emptyList()
-
-    // Display paths the alignment screen renders (kept index-aligned with alignmentBitmaps).
-    private val _alignmentPaths = MutableStateFlow<List<String>>(emptyList())
-    val alignmentPaths: StateFlow<List<String>> = _alignmentPaths.asStateFlow()
 
     val overlapPercentage: StateFlow<Int> = preferencesManager.overlapGuidePercentage
         .stateIn(viewModelScope, SharingStarted.Eagerly, 10)
@@ -74,9 +55,6 @@ class CameraViewModel @Inject constructor(
     // Midrib alignment settings
     val midribAlignmentEnabled: StateFlow<Boolean> = preferencesManager.midribAlignmentEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
-
-    val midribSearchTolerance: StateFlow<Int> = preferencesManager.midribSearchTolerance
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 50)
 
     val midribGuideEnabled: StateFlow<Boolean> = preferencesManager.midribGuideEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -483,69 +461,9 @@ class CameraViewModel @Inject constructor(
     )
 
     /**
-     * Called when user taps "Finish Session".
-     * If multiple segments: loads images and shows manual alignment screen.
-     * If single segment: directly completes the session (no alignment needed).
-     */
-    fun finishSession() {
-        viewModelScope.launch {
-            val session = currentSession ?: return@launch
-            val segments = _capturedSegments.value
-
-            if (segments.isEmpty()) {
-                _uiState.update { it.copy(error = "No segments captured") }
-                return@launch
-            }
-
-            // Skip alignment screen if only one segment
-            if (segments.size == 1) {
-                finishWithSingleSegment(session, segments.first())
-                return@launch
-            }
-
-            _uiState.update { it.copy(
-                isProcessing = true,
-                message = "Loading images for alignment..."
-            )}
-
-            try {
-                // Load each segment's full-res bitmap for stitching, keeping its display path
-                // index-aligned (drop any segment whose bitmap fails to decode so counts match).
-                val loaded = segments.mapNotNull { segment ->
-                    imageRepository.loadBitmap(segment.imagePath)?.let { bmp ->
-                        bmp to (segment.thumbnailPath ?: segment.imagePath)
-                    }
-                }
-
-                if (loaded.isEmpty()) {
-                    throw Exception("Failed to load segment images")
-                }
-
-                // Bitmaps stay internal for stitching; paths drive the UI.
-                alignmentBitmaps = loaded.map { it.first }
-                _alignmentPaths.value = loaded.map { it.second }
-
-                _uiState.update { it.copy(
-                    isProcessing = false,
-                    message = null
-                )}
-
-                // Show manual alignment screen
-                _showManualAlignment.value = true
-
-            } catch (e: Exception) {
-                _uiState.update { it.copy(
-                    isProcessing = false,
-                    error = "Failed to load images: ${e.message}"
-                )}
-            }
-        }
-    }
-
-    /**
      * Completes the session keeping only the individual full-resolution segments,
-     * without stitching them into a panorama. This is the default "Save frames" path —
-     * stitching becomes an optional step the user can run later from the results screen.
+     * without stitching them into a panorama. Stitching is an optional step the user
+     * runs later from the results screen.
      */
     fun finishSessionFramesOnly() {
         viewModelScope.launch {
@@ -566,7 +484,6 @@ class CameraViewModel @Inject constructor(
                     isProcessing = false,
                     sessionActive = false,
                     sessionComplete = true,
-                    stitchedImagePath = null,
                     message = "${segments.size} frame${if (segments.size != 1) "s" else ""} saved!"
                 )}
             } catch (e: Exception) {
@@ -579,17 +496,6 @@ class CameraViewModel @Inject constructor(
     }
 
     // ==================== Simple (fast field) Mode ====================
-
-    /** Enters Simple mode: one image per leaf, edit metadata inline, review, export, repeat. */
-    fun startSimpleMode(farmerId: String, fieldId: String, treatment: String, leafNumber: Int) {
-        _simpleFarmerId.value = farmerId
-        _simpleFieldId.value = fieldId
-        _simpleTreatment.value = treatment
-        _simpleLeafNumber.value = leafNumber.coerceAtLeast(1)
-        clearPendingReview()
-        _simpleMode.value = true
-        _uiState.update { it.copy(message = "Simple mode — set details, then capture") }
-    }
 
     fun setSimpleFarmerId(value: String) { _simpleFarmerId.value = value }
     fun setSimpleFieldId(value: String) { _simpleFieldId.value = value }
@@ -709,13 +615,6 @@ class CameraViewModel @Inject constructor(
         }
     }
 
-    /** Exits Simple mode entirely. */
-    fun exitSimpleMode() {
-        retakeSimple()
-        _simpleMode.value = false
-        _uiState.update { it.copy(message = null) }
-    }
-
     private fun simpleFileName(farmer: String, field: String, treatment: String, leaf: Int, ext: String): String {
         val parts = mutableListOf("LeafDoc")
         if (farmer.isNotEmpty()) parts.add(farmer.take(20))
@@ -724,193 +623,6 @@ class CameraViewModel @Inject constructor(
         parts.add("Leaf$leaf")
         parts.add(System.currentTimeMillis().toString())
         return "${parts.joinToString("_")}.$ext"
-    }
-
-    /**
-     * Completes session with a single segment (no stitching/alignment needed).
-     */
-    private suspend fun finishWithSingleSegment(session: LeafSession, segment: CapturedSegmentInfo) {
-        _uiState.update { it.copy(
-            isProcessing = true,
-            isStitching = true,
-            message = "Saving image..."
-        )}
-
-        try {
-            // Clear frame labels for single-segment sessions (user preference)
-            clearFrameLabelsForSingleSegment(session.id)
-
-            // Load the single segment
-            val bitmap = imageRepository.loadBitmap(segment.imagePath)
-                ?: throw Exception("Failed to load segment image")
-
-            // Save as stitched image (even though it's just one segment)
-            val stitchedPath = imageRepository.saveStitchedImage(
-                bitmap = bitmap,
-                sessionId = session.id
-            )
-
-            bitmap.recycle()
-
-            // Complete session
-            sessionRepository.completeSession(session.id, stitchedPath)
-
-            _uiState.update { it.copy(
-                isProcessing = false,
-                isStitching = false,
-                sessionActive = false,
-                sessionComplete = true,
-                stitchedImagePath = stitchedPath,
-                message = "Leaf image saved successfully!"
-            )}
-        } catch (e: Exception) {
-            _uiState.update { it.copy(
-                isProcessing = false,
-                isStitching = false,
-                error = "Failed to save image: ${e.message}"
-            )}
-        }
-    }
-
-    /**
-     * Clears frame labels for single-segment sessions (user preference).
-     */
-    private suspend fun clearFrameLabelsForSingleSegment(sessionId: String) {
-        val segments = sessionRepository.getSegmentsBySessionSync(sessionId)
-        if (segments.size == 1) {
-            // Update the single segment to have null frameLabel
-            sessionRepository.updateSegment(segments[0].copy(frameLabel = null))
-        }
-    }
-
-    /**
-     * Gets auto-detected Y offsets using midrib alignment.
-     * Called from alignment screen when user taps "Auto Align".
-     */
-    suspend fun getAutoAlignOffsets(): List<Int> {
-        val bitmaps = alignmentBitmaps
-        if (bitmaps.isEmpty()) return emptyList()
-
-        val searchTolerance = midribSearchTolerance.value / 100f
-        return midribAligner.detectOffsets(bitmaps, searchTolerance)
-    }
-
-    /**
-     * Generates a preview bitmap with the given manual offsets.
-     * Called from alignment screen for live preview updates.
-     */
-    suspend fun generatePreview(offsets: List<Int>): Bitmap? {
-        val bitmaps = alignmentBitmaps
-        if (bitmaps.isEmpty()) return null
-
-        val overlapPercent = overlapPercentage.value / 100f
-        return simpleStitcher.createPreview(
-            images = bitmaps,
-            offsets = offsets,
-            overlapPercent = overlapPercent,
-            scale = 0.3f
-        )
-    }
-
-    /**
-     * Called when user confirms alignment with their manual offsets.
-     * Performs final stitching and completes the session.
-     */
-    fun confirmAlignment(offsets: List<Int>) {
-        viewModelScope.launch {
-            val session = currentSession ?: return@launch
-            val bitmaps = alignmentBitmaps
-
-            if (bitmaps.isEmpty()) {
-                _uiState.update { it.copy(error = "No images to stitch") }
-                return@launch
-            }
-
-            // Hide alignment screen
-            _showManualAlignment.value = false
-
-            _uiState.update { it.copy(
-                isProcessing = true,
-                isStitching = true,
-                message = "Stitching ${bitmaps.size} segments..."
-            )}
-
-            try {
-                // Stitch images with manual offsets
-                val overlapPercent = overlapPercentage.value / 100f
-                val stitchResult = simpleStitcher.stitchImages(
-                    images = bitmaps,
-                    overlapPercent = overlapPercent,
-                    alignMidrib = false, // Manual offsets override auto-alignment
-                    manualOffsets = offsets
-                )
-
-                // Clear alignment bitmaps (recycle them)
-                clearAlignmentBitmaps()
-
-                when (stitchResult) {
-                    is StitchResult.Success -> {
-                        // Save stitched image
-                        val stitchedPath = imageRepository.saveStitchedImage(
-                            bitmap = stitchResult.bitmap,
-                            sessionId = session.id
-                        )
-
-                        // Complete session
-                        sessionRepository.completeSession(session.id, stitchedPath)
-
-                        _uiState.update { it.copy(
-                            isProcessing = false,
-                            isStitching = false,
-                            sessionActive = false,
-                            sessionComplete = true,
-                            stitchedImagePath = stitchedPath,
-                            message = "Leaf image created successfully!"
-                        )}
-
-                        stitchResult.bitmap.recycle()
-                    }
-                    is StitchResult.Error -> {
-                        _uiState.update { it.copy(
-                            isProcessing = false,
-                            isStitching = false,
-                            error = "Stitching failed: ${stitchResult.message}"
-                        )}
-                    }
-                    is StitchResult.Progress -> {
-                        // Handle progress updates if needed
-                    }
-                }
-            } catch (e: Exception) {
-                clearAlignmentBitmaps()
-                _uiState.update { it.copy(
-                    isProcessing = false,
-                    isStitching = false,
-                    error = "Failed to complete session: ${e.message}"
-                )}
-            }
-        }
-    }
-
-    /**
-     * Cancels the alignment process and returns to capture mode.
-     */
-    fun cancelAlignment() {
-        _showManualAlignment.value = false
-        clearAlignmentBitmaps()
-    }
-
-    /**
-     * Clears and recycles alignment bitmaps to free memory.
-     */
-    private fun clearAlignmentBitmaps() {
-        alignmentBitmaps.forEach { bitmap ->
-            if (!bitmap.isRecycled) {
-                bitmap.recycle()
-            }
-        }
-        alignmentBitmaps = emptyList()
-        _alignmentPaths.value = emptyList()
     }
 
     fun cancelSession() {
@@ -1034,7 +746,6 @@ class CameraViewModel @Inject constructor(
             sessionActive = false,
             sessionId = null,
             sessionComplete = false,
-            stitchedImagePath = null,
             lastCapturedThumbnail = null,
             segmentCount = 0,
             message = null
@@ -1108,9 +819,7 @@ data class CameraUiState(
     val sessionId: String? = null,
     val segmentCount: Int = 0,
     val isProcessing: Boolean = false,
-    val isStitching: Boolean = false,
     val sessionComplete: Boolean = false,
-    val stitchedImagePath: String? = null,
     val lastCapturedThumbnail: String? = null,
     val message: String? = null,
     val error: String? = null
@@ -1123,11 +832,3 @@ data class CapturedSegmentInfo(
     val thumbnailPath: String?,
     val timestamp: Long
 )
-
-/** Capture workflow chosen at session start. */
-enum class SessionType {
-    /** Fast field flow: one image per leaf, edit metadata inline, review, export, repeat. */
-    SIMPLE,
-    /** Full flow: capture multiple frames, optional stitch + AI diagnosis. */
-    DETAILED
-}

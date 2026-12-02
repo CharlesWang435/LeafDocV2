@@ -4,7 +4,7 @@ package com.leafdoc.app.data.model
  * Supported AI providers for corn leaf diagnosis.
  */
 enum class AiProviderType {
-    GEMINI,    // Google Gemini 2.5 Flash
+    GEMINI,    // Google Gemini 3.6 Flash
     CLAUDE,    // Anthropic Claude Sonnet 5 (claude-sonnet-5)
     CHATGPT;   // OpenAI GPT-4o
 
@@ -17,7 +17,7 @@ enum class AiProviderType {
 
     val description: String
         get() = when (this) {
-            GEMINI -> "Fast, accurate analysis with Google's Gemini 2.5 Flash model"
+            GEMINI -> "Fast, accurate analysis with Google's Gemini 3.6 Flash model"
             CLAUDE -> "Detailed, nuanced diagnosis with Anthropic's Claude Sonnet 5"
             CHATGPT -> "Comprehensive analysis with OpenAI's GPT-4o model"
         }

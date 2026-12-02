@@ -614,7 +614,7 @@ class ProCameraController(
             }
         }
 
-        camera2Control.captureRequestOptions = optionsBuilder.build()
+        camera2Control.setCaptureRequestOptions(optionsBuilder.build())
 
         // Exposure compensation (works with AE on)
         if (settings.iso == CameraSettings.ISO_AUTO) {

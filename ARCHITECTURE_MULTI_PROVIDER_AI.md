@@ -44,7 +44,7 @@ The system follows the **Strategy Pattern** for AI providers and **Template Meth
 │                      AI Provider Layer                           │
 ├─────────────────────────────────────────────────────────────────┤
 │  AiProviderFactory                                              │
-│  ├── GeminiAiProvider    (gemini-2.5-flash)                    │
+│  ├── GeminiAiProvider    (gemini-3.6-flash)                    │
 │  ├── ClaudeAiProvider    (claude-sonnet-5)                     │
 │  └── ChatGptAiProvider   (gpt-4o)                              │
 │                                                                  │

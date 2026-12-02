@@ -108,7 +108,7 @@ Diagnosis is provided by a pluggable provider interface, so the analysis model i
 
 | Provider | Model configured in code |
 | --- | --- |
-| Google Gemini | `gemini-2.5-flash` (default provider) |
+| Google Gemini | `gemini-3.6-flash` (default provider) |
 | Anthropic Claude | `claude-sonnet-5` |
 | OpenAI | `gpt-4o` |
 
@@ -183,13 +183,13 @@ For the design of the multi-provider diagnosis layer, see [ARCHITECTURE_MULTI_PR
 
 | Area | Libraries |
 | --- | --- |
-| Language and UI | Kotlin 2.0.21, Jetpack Compose (BOM 2024.11.00), Material 3 |
-| Architecture | MVVM, Hilt 2.52, Navigation Compose, Coroutines 1.9, Flow |
-| Camera | CameraX 1.4.0, Camera2 interop |
-| Persistence | Room 2.6.1 (schema-exported, migrated), DataStore Preferences 1.1.1 |
-| Networking | OkHttp 4.12, Retrofit 2.11, Gson 2.11, Google Generative AI SDK 0.9.0 |
+| Language and UI | Kotlin 2.5.0, Jetpack Compose (BOM 2026.12.00), Material 3 |
+| Architecture | MVVM, Hilt 2.60.1, Navigation Compose, Coroutines 1.11, Flow |
+| Camera | CameraX 1.7.0, Camera2 interop |
+| Persistence | Room 2.8.5 (schema-exported, migrated), DataStore Preferences 1.3.0 |
+| Networking | OkHttp 4.12 + Gson 2.15; all three AI providers call their REST APIs directly (no vendor SDKs) |
 | Media and utilities | Coil 2.7, AndroidX ExifInterface, Play Services Location, Timber |
-| Build | AGP 8.7.2, KSP, JDK 17, compile/target SDK 35, min SDK 26 |
+| Build | AGP 9.5.3 (built-in Kotlin), Gradle 9.9.3, KSP 2.3.14, JDK 17, compile SDK 37, target SDK 36, min SDK 26 |
 
 ---
 

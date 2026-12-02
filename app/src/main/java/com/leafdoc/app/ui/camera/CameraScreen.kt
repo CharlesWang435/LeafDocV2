@@ -70,7 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
@@ -128,7 +128,6 @@ private fun CameraScreenContent(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val cameraSettings by viewModel.cameraSettings.collectAsStateWithLifecycle()
     val capturedSegments by viewModel.capturedSegments.collectAsStateWithLifecycle()
-    val overlapPercentage by viewModel.overlapPercentage.collectAsStateWithLifecycle()
     val defaultFarmerId by viewModel.defaultFarmerId.collectAsStateWithLifecycle()
     val defaultFieldId by viewModel.defaultFieldId.collectAsStateWithLifecycle()
     val cropRect by viewModel.cropRect.collectAsStateWithLifecycle()
@@ -141,10 +140,6 @@ private fun CameraScreenContent(
     val cropRectLocked by viewModel.cropRectLocked.collectAsStateWithLifecycle()
     val cropRectEnabled by viewModel.cropRectEnabled.collectAsStateWithLifecycle()
     val midribAlignmentEnabled by viewModel.midribAlignmentEnabled.collectAsStateWithLifecycle()
-
-    // Manual alignment state
-    val showManualAlignment by viewModel.showManualAlignment.collectAsStateWithLifecycle()
-    val alignmentPaths by viewModel.alignmentPaths.collectAsStateWithLifecycle()
 
     // Simple (fast field) mode state
     val simpleMode by viewModel.simpleMode.collectAsStateWithLifecycle()
@@ -475,7 +470,6 @@ private fun CameraScreenContent(
                 simpleMode = simpleMode,
                 segmentCount = uiState.segmentCount,
                 isProcessing = uiState.isProcessing,
-                isStitching = uiState.isStitching,
                 cameraState = cameraState,
                 lastThumbnail = uiState.lastCapturedThumbnail,
                 showExtras = !showProControls && !showFocusPanel && pendingCapture == null,
@@ -625,14 +619,6 @@ private fun CameraScreenContent(
                 )
             }
 
-            // Processing Overlay
-            if (uiState.isStitching) {
-                ProcessingOverlay(
-                    message = "Creating panorama...",
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
             // Simple-mode capture review (Retake / Export)
             if (simpleMode && pendingCapture != null) {
                 SimpleReviewOverlay(
@@ -674,18 +660,6 @@ private fun CameraScreenContent(
             dismissButton = {
                 TextButton(onClick = { showDiscardDialog = false }) { Text("Keep capturing") }
             }
-        )
-    }
-
-    // Manual Alignment Screen
-    if (showManualAlignment && alignmentPaths.isNotEmpty()) {
-        ManualAlignmentScreen(
-            segmentPaths = alignmentPaths,
-            overlapPercent = overlapPercentage / 100f,
-            onAutoAlign = { viewModel.getAutoAlignOffsets() },
-            onGeneratePreview = { offsets -> viewModel.generatePreview(offsets) },
-            onConfirm = { offsets -> viewModel.confirmAlignment(offsets) },
-            onDismiss = { viewModel.cancelAlignment() }
         )
     }
 
@@ -913,7 +887,6 @@ private fun BottomControls(
     simpleMode: Boolean,
     segmentCount: Int,
     isProcessing: Boolean,
-    isStitching: Boolean,
     cameraState: CameraState,
     lastThumbnail: String?,
     showExtras: Boolean,
@@ -1480,33 +1453,6 @@ private fun StatusMessage(
 }
 
 @Composable
-private fun ProcessingOverlay(
-    message: String,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier.background(Color.Black.copy(alpha = 0.8f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            CircularProgressIndicator(
-                color = LeafAccent,
-                modifier = Modifier.size(64.dp)
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = message,
-                color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-    }
-}
-
-@Composable
 private fun PermissionRequest(
     onRequestPermissions: () -> Unit
 ) {
@@ -1557,7 +1503,7 @@ private fun OptionComboField(
             },
             colors = colors,
             modifier = Modifier
-                .menuAnchor(MenuAnchorType.PrimaryEditable)
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)
                 .fillMaxWidth()
         )
         if (options.isNotEmpty()) {
