@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import androidx.exifinterface.media.ExifInterface
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
@@ -21,6 +23,8 @@ import com.leafdoc.app.data.model.DiagnosisLabels
 import com.leafdoc.app.data.model.DiagnosisStatus
 import com.leafdoc.app.data.model.ImagingMethod
 import com.leafdoc.app.data.model.LeafSession
+import com.leafdoc.app.data.model.SymptomRegion
+import com.leafdoc.app.data.model.VisualFeatures
 import com.leafdoc.app.data.remote.ai.AiProvider
 import com.leafdoc.app.data.remote.ai.ModelReply
 import com.leafdoc.app.data.remote.ai.prompts.DiagnosisPrompt
@@ -113,6 +117,7 @@ class DiagnosisRepository @Inject constructor(
             val analyzedAt = System.currentTimeMillis()
             val recordName = recordFileName(session, method, analyzedAt)
             val diagnosis = parseReply(sessionId, reply.text, method, analyzedAt, recordName)
+                .copy(sentImageWidth = sentWidth, sentImageHeight = sentHeight)
 
             saveRecord(
                 recordName = recordName,
@@ -198,7 +203,40 @@ class DiagnosisRepository @Inject constructor(
             emptyList()
         }
 
+        val features = obj.get("visual_features")?.takeIf { it.isJsonObject }?.asJsonObject?.let { f ->
+            fun fs(key: String): String? =
+                f.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+            VisualFeatures(
+                leafColor = fs("leaf_color"),
+                chlorosisPattern = fs("chlorosis_pattern")?.lowercase(),
+                chlorosisLocation = fs("chlorosis_location"),
+                lesions = fs("lesions")?.lowercase(),
+                lesionDescription = fs("lesion_description"),
+                necrosis = fs("necrosis")?.lowercase(),
+                affectedAreaPercent = fs("affected_area_percent")?.toDoubleOrNull()?.toInt()?.coerceIn(0, 100)
+            )
+        }
+
+        // Boxes are kept only if they are well-formed; malformed ones are dropped, not guessed at.
+        // The raw reply (with every box as sent) is always in the record.
+        val regions = try {
+            obj.getAsJsonArray("symptom_regions")?.mapNotNull { el ->
+                val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val arr = o.get("box_2d")?.takeIf { it.isJsonArray }?.asJsonArray ?: return@mapNotNull null
+                if (arr.size() != 4) return@mapNotNull null
+                val v = arr.map { it.asDouble.toInt().coerceIn(0, 1000) }
+                val box = listOf(minOf(v[0], v[2]), minOf(v[1], v[3]), maxOf(v[0], v[2]), maxOf(v[1], v[3]))
+                if (box[2] - box[0] < 1 || box[3] - box[1] < 1) return@mapNotNull null
+                val label = o.get("label")?.takeIf { it.isJsonPrimitive }?.asString?.trim().orEmpty()
+                SymptomRegion(label.ifEmpty { "marked area" }, box)
+            }?.take(DiagnosisPrompt.MAX_REGIONS) ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+
         return base(null).copy(
+            visualFeatures = features,
+            symptomRegions = regions,
             category = category,
             specificCondition = str("specific_condition"),
             nitrogenStatus = str("nitrogen_status")?.lowercase() ?: "cannot_determine",
@@ -268,7 +306,22 @@ class DiagnosisRepository @Inject constructor(
                 "specific_condition" to diagnosis.specificCondition,
                 "nitrogen_status" to diagnosis.nitrogenStatus,
                 "confidence" to diagnosis.confidence,
-                "image_quality" to diagnosis.imageQuality
+                "image_quality" to diagnosis.imageQuality,
+                "visual_features" to diagnosis.visualFeatures?.let { f ->
+                    linkedMapOf(
+                        "leaf_color" to f.leafColor,
+                        "chlorosis_pattern" to f.chlorosisPattern,
+                        "chlorosis_location" to f.chlorosisLocation,
+                        "lesions" to f.lesions,
+                        "lesion_description" to f.lesionDescription,
+                        "necrosis" to f.necrosis,
+                        "affected_area_percent" to f.affectedAreaPercent
+                    )
+                },
+                "symptom_regions_box_format" to "box_2d = [ymin, xmin, ymax, xmax], 0-1000, relative to the upright image sent to the model",
+                "symptom_regions" to diagnosis.symptomRegions.map { r ->
+                    linkedMapOf("label" to r.label, "box_2d" to r.box)
+                }
             ) else null
         )
         val json = prettyGson.toJson(record)
@@ -309,7 +362,11 @@ class DiagnosisRepository @Inject constructor(
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    /** Decodes the image, downscaling to at most [MAX_UPLOAD_PIXELS] for upload. */
+    /**
+     * Decodes the image upright (applying its EXIF orientation, as the app's image viewer does)
+     * and downscales it to at most [MAX_UPLOAD_PIXELS] for upload. Upright matters: the model's
+     * boxes are drawn over the displayed image, so both must have the same orientation.
+     */
     private fun loadForUpload(file: File): Bitmap? = try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
@@ -320,15 +377,40 @@ class DiagnosisRepository @Inject constructor(
         val decoded = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
         decoded?.let { bmp ->
             val pixels = bmp.width.toLong() * bmp.height
-            if (pixels > MAX_UPLOAD_PIXELS) {
+            val scaled = if (pixels > MAX_UPLOAD_PIXELS) {
                 val scale = kotlin.math.sqrt(MAX_UPLOAD_PIXELS.toDouble() / pixels)
                 Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
                     .also { if (it != bmp) bmp.recycle() }
             } else bmp
+            applyExifOrientation(file, scaled)
         }
     } catch (e: Exception) {
         Timber.e(e, "Failed to load image for upload")
         null
+    }
+
+    private fun applyExifOrientation(file: File, bmp: Bitmap): Bitmap {
+        val orientation = try {
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
+            )
+        } catch (e: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+            else -> return bmp
+        }
+        val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
+        if (rotated != bmp) bmp.recycle()
+        return rotated
     }
 
     /**
@@ -342,7 +424,10 @@ class DiagnosisRepository @Inject constructor(
             // Gson can leave "non-null" Kotlin fields null when reading an older format.
             if (parsed == null || parsed.promptVersion == null || parsed.category == null ||
                 parsed.rawModelOutput == null
-            ) null else parsed.copy(alternatives = parsed.alternatives ?: emptyList())
+            ) null else parsed.copy(
+                alternatives = parsed.alternatives ?: emptyList(),
+                symptomRegions = parsed.symptomRegions ?: emptyList()
+            )
         } catch (e: Exception) {
             Timber.w(e, "Failed to read saved diagnosis")
             null

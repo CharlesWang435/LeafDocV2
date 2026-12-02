@@ -2,6 +2,7 @@ package com.leafdoc.app.ui.results
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,10 +14,19 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,6 +58,7 @@ fun ResultsScreen(
     var showMenu by remember { mutableStateOf(false) }
     var showDetails by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showMarks by rememberSaveable { mutableStateOf(true) }
 
     LaunchedEffect(uiState.sessionDeleted) { if (uiState.sessionDeleted) onNavigateBack() }
     LaunchedEffect(uiState.message) {
@@ -127,15 +138,22 @@ fun ResultsScreen(
                         .shimmer()
                 )
             } else {
-                ClickableZoomableImage(
+                val shown = diagnosis.takeIf { !analyzing }
+                val regions = shown?.symptomRegions.orEmpty()
+                AnnotatedCapture(
                     imagePath = segment.displayPath(),
-                    contentDescription = "Captured leaf",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(if (segment.width > 0 && segment.height > 0) segment.width.toFloat() / segment.height else 4f / 3f)
-                        .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp)),
-                    contentScale = ContentScale.Fit
+                    segment = segment,
+                    diagnosis = shown,
+                    showMarks = showMarks && regions.isNotEmpty()
                 )
+                if (regions.isNotEmpty()) {
+                    FilterChip(
+                        selected = showMarks,
+                        onClick = { showMarks = !showMarks },
+                        label = { Text("Show marked areas (${regions.size})") },
+                        leadingIcon = { Icon(Icons.Default.CropFree, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                    )
+                }
             }
 
             sess?.let { SummaryLine(it) }
@@ -193,6 +211,71 @@ fun ResultsScreen(
                 TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+/** Box colors: magenta with a dark outline reads on green, yellow and brown leaf tissue. */
+private val MarkColor = Color(0xFFFF2D95)
+private val MarkOutline = Color(0xCC000000)
+
+/**
+ * The capture, with the model's marked areas drawn on top. The container takes the aspect ratio
+ * of the upright image the model saw, so the image fills it exactly and the 0–1000 box
+ * coordinates map straight onto the container.
+ */
+@Composable
+private fun AnnotatedCapture(
+    imagePath: String,
+    segment: LeafSegment,
+    diagnosis: DiagnosisDisplay?,
+    showMarks: Boolean
+) {
+    val sentW = diagnosis?.sentImageWidth ?: 0
+    val sentH = diagnosis?.sentImageHeight ?: 0
+    val aspect = when {
+        sentW > 0 && sentH > 0 -> sentW.toFloat() / sentH
+        segment.width > 0 && segment.height > 0 -> segment.width.toFloat() / segment.height
+        else -> 4f / 3f
+    }
+    val textMeasurer = rememberTextMeasurer()
+    val badgeStyle = TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(aspect)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        ClickableZoomableImage(
+            imagePath = imagePath,
+            contentDescription = "Captured leaf",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit
+        )
+        if (showMarks && diagnosis != null) {
+            Canvas(Modifier.matchParentSize()) {
+                diagnosis.symptomRegions.forEachIndexed { i, r ->
+                    val top = r.box[0] / 1000f * size.height
+                    val left = r.box[1] / 1000f * size.width
+                    val bottom = r.box[2] / 1000f * size.height
+                    val right = r.box[3] / 1000f * size.width
+                    val tl = Offset(left, top)
+                    val sz = Size(right - left, bottom - top)
+                    drawRect(MarkOutline, tl, sz, style = Stroke(width = 4.dp.toPx()))
+                    drawRect(MarkColor, tl, sz, style = Stroke(width = 2.dp.toPx()))
+
+                    val label = textMeasurer.measure("${i + 1}", badgeStyle)
+                    val pad = 4.dp.toPx()
+                    val bw = label.size.width + pad * 2
+                    val bh = label.size.height.toFloat()
+                    val bx = left.coerceIn(0f, (size.width - bw).coerceAtLeast(0f))
+                    val by = top.coerceIn(0f, (size.height - bh).coerceAtLeast(0f))
+                    drawRect(MarkColor, Offset(bx, by), Size(bw, bh))
+                    drawText(label, topLeft = Offset(bx + pad, by))
+                }
+            }
+        }
     }
 }
 
@@ -272,6 +355,21 @@ private fun DiagnosisCard(d: DiagnosisDisplay) {
                 LabeledRow("Confidence", DiagnosisLabels.confidence(d.confidence))
                 LabeledRow("Image quality", DiagnosisLabels.imageQuality(d.imageQuality))
                 d.imageQualityNotes?.takeIf { it.isNotBlank() }?.let { BodyBlock(null, it) }
+                d.visualFeatures?.let { f ->
+                    HorizontalDivider()
+                    Text("Visual features", style = MaterialTheme.typography.labelLarge)
+                    f.leafColor?.let { LabeledRow("Leaf color", it) }
+                    f.chlorosisPattern?.let { LabeledRow("Yellowing pattern", DiagnosisLabels.chlorosisPattern(it)) }
+                    f.chlorosisLocation?.let { LabeledRow("Where", it) }
+                    f.lesions?.let { LabeledRow("Lesions", DiagnosisLabels.presence(it)) }
+                    f.lesionDescription?.let { BodyBlock(null, it) }
+                    f.necrosis?.let { LabeledRow("Dead tissue", DiagnosisLabels.presence(it)) }
+                    f.affectedAreaPercent?.let { LabeledRow("Affected area (visual estimate)", "~$it%") }
+                }
+                if (d.symptomRegions.isNotEmpty()) {
+                    BodyBlock("Marked areas", d.symptomRegions.mapIndexed { i, r -> "${i + 1}. ${r.label}" }
+                        .joinToString("\n"))
+                }
                 d.observations?.takeIf { it.isNotBlank() }?.let { BodyBlock("Observations", it) }
                 d.reasoning?.takeIf { it.isNotBlank() }?.let { BodyBlock("Reasoning", it) }
                 if (d.alternatives.isNotEmpty()) {

@@ -26,12 +26,40 @@ data class DiagnosisDisplay(
     val imagingMethod: String,
     val analyzedAt: Long,
     /** File name of the saved diagnosis record (Documents/LeafDoc/diagnoses). */
-    val recordFileName: String?
+    val recordFileName: String?,
+    /** Structured visual symptoms (prompt v2+; null for older results). */
+    val visualFeatures: VisualFeatures? = null,
+    /** Areas the model points to as evidence (prompt v2+). */
+    val symptomRegions: List<SymptomRegion> = emptyList(),
+    /** Size of the (upright) image the model saw; boxes are relative to it. */
+    val sentImageWidth: Int? = null,
+    val sentImageHeight: Int? = null
 )
 
 data class AlternativeFinding(
     val category: String,
     val why: String?
+)
+
+/** What the model reports seeing, in fixed fields so runs can be compared. */
+data class VisualFeatures(
+    val leafColor: String?,
+    val chlorosisPattern: String?,
+    val chlorosisLocation: String?,
+    val lesions: String?,
+    val lesionDescription: String?,
+    val necrosis: String?,
+    /** The model's visual estimate of the share of visible leaf tissue with symptoms. */
+    val affectedAreaPercent: Int?
+)
+
+/**
+ * One area the model marked. [box] is Gemini's box_2d convention:
+ * [ymin, xmin, ymax, xmax], each 0–1000 relative to the image sent.
+ */
+data class SymptomRegion(
+    val label: String,
+    val box: List<Int>
 )
 
 /** Human-readable labels for the contract's fixed values. */
@@ -64,6 +92,25 @@ object DiagnosisLabels {
         "medium" -> "Medium"
         "high" -> "High"
         else -> value
+    }
+
+    fun chlorosisPattern(value: String): String = when (value) {
+        "none" -> "None"
+        "uniform_pale" -> "Uniformly pale / yellow-green"
+        "v_shaped_from_tip_along_midrib" -> "V-shaped from tip along midrib"
+        "interveinal_striping" -> "Striping between veins"
+        "marginal_from_tip" -> "Along margins from tip"
+        "patchy" -> "Patchy"
+        "not_visible" -> "Not visible in frame"
+        "other" -> "Other"
+        else -> value.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
+
+    fun presence(value: String): String = when (value) {
+        "none" -> "None"
+        "present" -> "Present"
+        "unclear" -> "Unclear"
+        else -> value.replaceFirstChar { it.uppercase() }
     }
 
     fun imageQuality(value: String): String = when (value) {

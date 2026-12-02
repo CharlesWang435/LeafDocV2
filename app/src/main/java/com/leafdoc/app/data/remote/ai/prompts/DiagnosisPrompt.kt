@@ -14,11 +14,15 @@ import com.leafdoc.app.data.model.ImagingMethod
  * - no treatment or management recommendations;
  * - no location or other session metadata is included.
  *
+ * v2 adds fixed visual-feature fields (so runs can be compared field by field) and asks the
+ * model to mark the areas its answer is based on with boxes, which the app draws on the image.
+ *
  * Bump [VERSION] whenever the text changes, so every saved result names the prompt it used.
  */
 object DiagnosisPrompt {
 
-    const val VERSION = "leafdoc-eval-v1"
+    const val VERSION = "leafdoc-eval-v2"
+    const val MAX_REGIONS = 8
 
     fun build(method: ImagingMethod): String = """
 You are helping a plant-science student evaluate a phone-based corn leaf imaging prototype. Look at the attached RGB photo of part of ONE corn (Zea mays) leaf, report what you see, then give a cautious assessment.
@@ -31,8 +35,12 @@ HOW THE IMAGE WAS TAKEN
 
 STEP 1 - OBSERVE (before any assessment)
 Describe only what is visible: the overall color and how uniform it is; any yellowing or paleness and its pattern (uniform, stripes between the veins, along the midrib, along the margins, from the tip); the midrib and veins; any spots, lesions, pustules, streaks or dead tissue (size, shape, color, borders, distribution); and anything that limits what can be seen (blur, glare, over- or under-exposure, shadows, only part of the leaf).
+Also fill in the "visual_features" fields from what you see. "affected_area_percent" is your visual estimate of the share of the visible leaf tissue (not the gray card or background) that shows any symptom; use 0 when there is none.
 
-STEP 2 - ASSESS
+STEP 2 - MARK THE EVIDENCE
+Mark the areas of the image that your observations and assessment are based on: each symptom area (yellowing, lesions, dead tissue), and any area where glare, blur or shadow limits what you can see. Use up to ${MAX_REGIONS} boxes, each with a short label (for example "chlorosis along midrib", "tan lesion", "glare"). Give each box as "box_2d": [ymin, xmin, ymax, xmax], with every value an integer from 0 to 1000 relative to the full image (0,0 is the top-left corner). Draw boxes only around things that are actually visible. If the visible leaf has no symptom and nothing limits the view, return an empty list.
+
+STEP 3 - ASSESS
 Choose exactly one category:
 - "healthy": no visible symptom.
 - "nitrogen_deficiency": an overall pale or yellow-green blade, or yellowing that starts at the tip and runs down the midrib in a V shape on older leaves.
@@ -43,7 +51,7 @@ Choose exactly one category:
 - "insufficient_evidence": the image does not allow a responsible choice between categories.
 
 RULES
-- Your assessment must follow from your Step 1 observations. If you observed no lesions, do not choose "disease".
+- Your assessment must follow from your Step 1 observations and the areas you marked in Step 2. If you observed no lesions, do not choose "disease".
 - Choose "insufficient_evidence" when image quality limits what you can see, when the visible symptoms fit more than one category about equally, or when the deciding feature (such as the leaf tip or the leaf's position on the plant) is not in the frame. This is an expected and useful answer, not a failure.
 - "confidence" is "low", "medium" or "high", never a percentage. Use "high" only when the visible pattern is distinctive and nothing important is hidden.
 - "nitrogen_status" is your visual judgment only ("adequate", "mild_deficiency", "severe_deficiency" or "cannot_determine"). It is not a measurement.
@@ -55,6 +63,16 @@ Respond with ONLY one JSON object and no other text, in exactly this shape:
   "image_quality": "good" | "limited" | "unusable",
   "image_quality_notes": "string",
   "observations": "string: your Step 1 description",
+  "visual_features": {
+    "leaf_color": "string: overall color and how uniform it is",
+    "chlorosis_pattern": "none" | "uniform_pale" | "v_shaped_from_tip_along_midrib" | "interveinal_striping" | "marginal_from_tip" | "patchy" | "not_visible" | "other",
+    "chlorosis_location": "string: where on the visible blade, or null if none",
+    "lesions": "none" | "present" | "unclear",
+    "lesion_description": "string: shape, size, color, borders, distribution; or null if none",
+    "necrosis": "none" | "present" | "unclear",
+    "affected_area_percent": integer from 0 to 100
+  },
+  "symptom_regions": [ { "label": "string", "box_2d": [ymin, xmin, ymax, xmax] } ],
   "category": "healthy" | "nitrogen_deficiency" | "other_nutrient_deficiency" | "water_stress" | "herbicide_injury" | "disease" | "insufficient_evidence",
   "specific_condition": "string, or null if you cannot name one",
   "nitrogen_status": "adequate" | "mild_deficiency" | "severe_deficiency" | "cannot_determine",
