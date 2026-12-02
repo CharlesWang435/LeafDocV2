@@ -28,7 +28,7 @@ class GeminiAiProvider(
 
     companion object {
         /** The one model used for every evaluation run. Change it here only. */
-        const val MODEL_ID = "gemini-3.8-flash"
+        const val MODEL_ID = "gemini-4-hydrogen"
         private const val API_URL =
             "https://generativelanguage.googleapis.com/v1beta/models/$MODEL_ID:generateContent"
         // Room for the JSON answer plus any reasoning tokens the model spends first.
