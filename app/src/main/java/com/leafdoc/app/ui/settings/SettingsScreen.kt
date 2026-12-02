@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.leafdoc.app.BuildConfig
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -192,94 +193,6 @@ fun SettingsScreen(
                     },
                     icon = Icons.Default.GridOn
                 )
-
-                // Histogram
-                SettingsSwitch(
-                    label = "Show Histogram",
-                    checked = cameraSettings.showHistogram,
-                    onCheckedChange = { viewModel.updateShowHistogram(it) },
-                    icon = Icons.Default.BarChart
-                )
-
-                // Focus Peaking
-                SettingsSwitch(
-                    label = "Focus Peaking",
-                    checked = cameraSettings.showFocusPeaking,
-                    onCheckedChange = { viewModel.updateShowFocusPeaking(it) },
-                    icon = Icons.Default.CenterFocusStrong
-                )
-
-                // Zebras
-                SettingsSwitch(
-                    label = "Zebra Stripes (Overexposure)",
-                    checked = cameraSettings.showZebras,
-                    onCheckedChange = { viewModel.updateShowZebras(it) },
-                    icon = Icons.Default.Exposure
-                )
-
-                if (cameraSettings.showZebras) {
-                    SettingsSlider(
-                        label = "Zebra Threshold",
-                        value = cameraSettings.zebraThreshold.toFloat(),
-                        valueRange = 80f..100f,
-                        valueText = "${cameraSettings.zebraThreshold}%",
-                        onValueChange = { viewModel.updateZebraThreshold(it.toInt()) }
-                    )
-                }
-            }
-
-            // Stitching Settings Section
-            SettingsSection(title = "Stitching") {
-                SettingsSlider(
-                    label = "Blend Overlap",
-                    value = overlapPercentage.toFloat(),
-                    valueRange = 5f..25f,
-                    valueText = "$overlapPercentage%",
-                    onValueChange = { viewModel.updateOverlapPercentage(it.toInt()) }
-                )
-
-                Text(
-                    text = "Overlap region for blending between segments. 10-15% recommended for smooth transitions.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                )
-            }
-
-            // Midrib Alignment Section
-            SettingsSection(title = "Midrib Alignment") {
-                SettingsSwitch(
-                    label = "Auto-Align Midrib",
-                    description = "Automatically align leaf segments by detecting and matching the midrib (central vein)",
-                    checked = midribAlignmentEnabled,
-                    onCheckedChange = { viewModel.updateMidribAlignmentEnabled(it) },
-                    icon = Icons.Default.AutoFixHigh
-                )
-
-                if (midribAlignmentEnabled) {
-                    SettingsSlider(
-                        label = "Search Tolerance",
-                        value = midribSearchTolerance.toFloat(),
-                        valueRange = 20f..80f,
-                        valueText = "$midribSearchTolerance%",
-                        onValueChange = { viewModel.updateMidribSearchTolerance(it.toInt()) }
-                    )
-
-                    Text(
-                        text = "How much of the image height to search for the midrib. Higher values handle more vertical drift but may be slower.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
-                }
-
-                SettingsSwitch(
-                    label = "Show Midrib Guide",
-                    description = "Display a horizontal guide line on the camera preview to help align the leaf midrib",
-                    checked = midribGuideEnabled,
-                    onCheckedChange = { viewModel.updateMidribGuideEnabled(it) },
-                    icon = Icons.Default.Straighten
-                )
             }
 
             // Export Settings Section
@@ -388,6 +301,91 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     Text("Clear Thumbnail Cache")
+                }
+            }
+
+            // Advanced — specialist camera aids and the optional stitching workflow, collapsed
+            // so the everyday settings above stay short.
+            var showAdvanced by rememberSaveable { mutableStateOf(false) }
+            SettingsSection(title = "Advanced") {
+                SettingsNavigationRow(
+                    label = if (showAdvanced) "Hide advanced options" else "Show advanced options",
+                    description = "Histogram, focus peaking, zebras, stitching, midrib alignment",
+                    icon = Icons.Default.Tune,
+                    trailingIcon = if (showAdvanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    onClick = { showAdvanced = !showAdvanced }
+                )
+            }
+
+            androidx.compose.animation.AnimatedVisibility(visible = showAdvanced) {
+                Column {
+                    SettingsSection(title = "Camera aids") {
+                        SettingsSwitch(
+                            label = "Show Histogram",
+                            checked = cameraSettings.showHistogram,
+                            onCheckedChange = { viewModel.updateShowHistogram(it) },
+                            icon = Icons.Default.BarChart
+                        )
+                        SettingsSwitch(
+                            label = "Focus Peaking",
+                            checked = cameraSettings.showFocusPeaking,
+                            onCheckedChange = { viewModel.updateShowFocusPeaking(it) },
+                            icon = Icons.Default.CenterFocusStrong
+                        )
+                        SettingsSwitch(
+                            label = "Zebra Stripes (Overexposure)",
+                            checked = cameraSettings.showZebras,
+                            onCheckedChange = { viewModel.updateShowZebras(it) },
+                            icon = Icons.Default.Exposure
+                        )
+                        if (cameraSettings.showZebras) {
+                            SettingsSlider(
+                                label = "Zebra Threshold",
+                                value = cameraSettings.zebraThreshold.toFloat(),
+                                valueRange = 80f..100f,
+                                valueText = "${cameraSettings.zebraThreshold}%",
+                                onValueChange = { viewModel.updateZebraThreshold(it.toInt()) }
+                            )
+                        }
+                    }
+
+                    SettingsSection(title = "Stitching") {
+                        SettingsSlider(
+                            label = "Blend Overlap",
+                            value = overlapPercentage.toFloat(),
+                            valueRange = 5f..25f,
+                            valueText = "$overlapPercentage%",
+                            onValueChange = { viewModel.updateOverlapPercentage(it.toInt()) }
+                        )
+                        HelpText("Overlap region for blending between segments. 10-15% recommended for smooth transitions.")
+                    }
+
+                    SettingsSection(title = "Midrib Alignment") {
+                        SettingsSwitch(
+                            label = "Auto-Align Midrib",
+                            description = "Automatically align leaf segments by detecting and matching the midrib (central vein)",
+                            checked = midribAlignmentEnabled,
+                            onCheckedChange = { viewModel.updateMidribAlignmentEnabled(it) },
+                            icon = Icons.Default.AutoFixHigh
+                        )
+                        if (midribAlignmentEnabled) {
+                            SettingsSlider(
+                                label = "Search Tolerance",
+                                value = midribSearchTolerance.toFloat(),
+                                valueRange = 20f..80f,
+                                valueText = "$midribSearchTolerance%",
+                                onValueChange = { viewModel.updateMidribSearchTolerance(it.toInt()) }
+                            )
+                            HelpText("How much of the image height to search for the midrib. Higher values handle more vertical drift but may be slower.")
+                        }
+                        SettingsSwitch(
+                            label = "Show Midrib Guide",
+                            description = "Display a horizontal guide line on the camera preview to help align the leaf midrib",
+                            checked = midribGuideEnabled,
+                            onCheckedChange = { viewModel.updateMidribGuideEnabled(it) },
+                            icon = Icons.Default.Straighten
+                        )
+                    }
                 }
             }
 
@@ -695,10 +693,21 @@ private fun SettingsInfoRow(
 }
 
 @Composable
+private fun HelpText(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
 private fun SettingsNavigationRow(
     label: String,
     description: String? = null,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    trailingIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Default.ChevronRight,
     onClick: () -> Unit
 ) {
     Row(
@@ -731,8 +740,8 @@ private fun SettingsNavigationRow(
             }
         }
         Icon(
-            imageVector = Icons.Default.ChevronRight,
-            contentDescription = "Navigate",
+            imageVector = trailingIcon,
+            contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

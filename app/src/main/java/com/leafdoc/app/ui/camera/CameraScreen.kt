@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -299,6 +300,10 @@ private fun CameraScreenContent(
             if (cameraSettings.gridOverlay != GridOverlayType.NONE) {
                 GridOverlay(
                     gridType = cameraSettings.gridOverlay,
+                    // Sensor sizes are landscape; the preview is portrait. Default 3:4.
+                    contentAspect = selectedResolution
+                        ?.let { minOf(it.width, it.height).toFloat() / maxOf(it.width, it.height) }
+                        ?: (3f / 4f),
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -310,6 +315,8 @@ private fun CameraScreenContent(
                     onCropRectChanged = { viewModel.updateCropRect(it) },
                     isLocked = cropRectLocked,
                     enabled = !uiState.isProcessing,
+                    // Handles only while the overlay panel (⌄) is open; otherwise a quiet frame.
+                    editing = showLockControlsPanel,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -1244,12 +1251,34 @@ private fun FocusPanel(
 @Composable
 private fun GridOverlay(
     gridType: GridOverlayType,
+    contentAspect: Float,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
         val strokeWidth = 1.dp.toPx()
         val color = Color.White.copy(alpha = 0.5f)
 
+        // The preview is FIT_CENTER (letterboxed), so draw the grid over the picture only,
+        // not across the black bars.
+        val viewAspect = size.width / size.height
+        val (cw, ch) = if (contentAspect > viewAspect) {
+            size.width to size.width / contentAspect
+        } else {
+            size.height * contentAspect to size.height
+        }
+        translate((size.width - cw) / 2f, (size.height - ch) / 2f) {
+            drawGrid(gridType, androidx.compose.ui.geometry.Size(cw, ch), color, strokeWidth)
+        }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGrid(
+    gridType: GridOverlayType,
+    size: androidx.compose.ui.geometry.Size,
+    color: Color,
+    strokeWidth: Float
+) {
+    run {
         when (gridType) {
             GridOverlayType.THIRDS -> {
                 // Vertical lines
