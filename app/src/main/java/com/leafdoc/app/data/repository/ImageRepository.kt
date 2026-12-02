@@ -37,6 +37,10 @@ class ImageRepository @Inject constructor(
         // 95% quality is visually identical to 100% but ~40% smaller file size
         private const val DEFAULT_JPEG_QUALITY = 95
         private const val THUMBNAIL_QUALITY = 80
+        private const val MAX_STITCH_SIDE = 6000
+        // Above this pixel count a JPEG→JPEG export byte-copies the original instead of
+        // decoding it into a (potentially 200+ MB) bitmap and re-encoding it.
+        private const val BYTE_COPY_PIXELS = 24_000_000L
     }
 
     private val segmentsDir: File by lazy {
@@ -249,22 +253,29 @@ class ImageRepository @Inject constructor(
         thumbnailFile.absolutePath
     }
 
+    /**
+     * Decodes a frame for stitching/processing. Full-sensor captures (50–200 MP) are subsampled
+     * so their long side stays ≤ [MAX_STITCH_SIDE]; decoding several at full size would OOM.
+     * Standard ~12 MP frames are below the cap and decode at full resolution.
+     */
     suspend fun loadBitmap(imagePath: String): Bitmap? = withContext(Dispatchers.IO) {
-        try {
-            BitmapFactory.decodeFile(imagePath)
-        } catch (e: Exception) {
-            null
-        }
+        decodeCapped(imagePath)
     }
 
     suspend fun loadBitmaps(imagePaths: List<String>): List<Bitmap> = withContext(Dispatchers.IO) {
-        imagePaths.mapNotNull { path ->
-            try {
-                BitmapFactory.decodeFile(path)
-            } catch (e: Exception) {
-                null
-            }
-        }
+        imagePaths.mapNotNull { decodeCapped(it) }
+    }
+
+    private fun decodeCapped(path: String): Bitmap? = try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > MAX_STITCH_SIDE) sample *= 2
+        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+    } catch (e: Exception) {
+        null
+    } catch (e: OutOfMemoryError) {
+        null
     }
 
     suspend fun exportImage(
@@ -285,10 +296,20 @@ class ImageRepository @Inject constructor(
             return@withContext exportRawBytes(sourceFile, "$base.$srcExt", mime, settings)
         }
 
-        val bitmap = BitmapFactory.decodeFile(imagePath) ?: return@withContext null
-
         val fileName = customFileName
             ?: "LeafDoc_${dateFormat.format(Date())}.${settings.format.extension}"
+
+        // Full-sensor JPEGs exported as JPEG: copy the original bytes (lossless, keeps EXIF,
+        // no giant bitmap). Smaller images still go through the re-encode path below.
+        if ((srcExt == "jpg" || srcExt == "jpeg") && settings.format == ImageFormat.JPEG) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(imagePath, bounds)
+            if (bounds.outWidth.toLong() * bounds.outHeight > BYTE_COPY_PIXELS) {
+                return@withContext exportRawBytes(sourceFile, fileName, "image/jpeg", settings)
+            }
+        }
+
+        val bitmap = BitmapFactory.decodeFile(imagePath) ?: return@withContext null
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

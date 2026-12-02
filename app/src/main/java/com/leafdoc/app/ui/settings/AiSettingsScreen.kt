@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -83,10 +84,14 @@ fun AiSettingsScreen(
     val selectedPromptTemplateId by viewModel.selectedPromptTemplateId.collectAsStateWithLifecycle()
     val allTemplates = remember { PromptLibrary.getAllTemplates() }
 
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val configuredCount = remember { viewModel.getConfiguredProvidersCount() }
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = { Text("AI Diagnosis Settings") },
+            LargeTopAppBar(
+                title = { Text("AI Diagnosis") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(
@@ -95,9 +100,7 @@ fun AiSettingsScreen(
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                scrollBehavior = scrollBehavior
             )
         }
     ) { paddingValues ->
@@ -107,30 +110,24 @@ fun AiSettingsScreen(
                 .padding(paddingValues)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+            verticalArrangement = Arrangement.spacedBy(28.dp)
         ) {
-            // AI Provider Selection Section
+            // Status first: if no key is configured nothing below will work.
+            ConfigurationStatusCard(configuredProvidersCount = configuredCount)
+
             AiProviderSection(
                 selectedProvider = selectedProvider,
                 onProviderSelected = { viewModel.updateProvider(it) },
                 isProviderConfigured = { viewModel.isProviderConfigured(it) }
             )
 
-            HorizontalDivider()
-
-            // Prompt Template Selection Section
             PromptTemplateSection(
                 selectedTemplateId = selectedPromptTemplateId,
                 templates = allTemplates,
                 onTemplateSelected = { viewModel.updatePromptTemplate(it) }
             )
 
-            HorizontalDivider()
-
-            // Configuration Status
-            ConfigurationStatusCard(
-                configuredProvidersCount = viewModel.getConfiguredProvidersCount()
-            )
+            Spacer(Modifier.navigationBarsPadding())
         }
     }
 }
@@ -187,9 +184,9 @@ private fun ProviderCard(
             containerColor = if (isSelected) {
                 MaterialTheme.colorScheme.primaryContainer
             } else {
-                MaterialTheme.colorScheme.surfaceVariant
+                MaterialTheme.colorScheme.surfaceContainerLow
             },
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest
         ),
         border = if (isSelected) {
             CardDefaults.outlinedCardBorder().copy(
@@ -329,7 +326,7 @@ private fun PromptTemplateCard(
             containerColor = if (isSelected) {
                 MaterialTheme.colorScheme.secondaryContainer
             } else {
-                MaterialTheme.colorScheme.surfaceVariant
+                MaterialTheme.colorScheme.surfaceContainerLow
             }
         ),
         border = if (isSelected) {
