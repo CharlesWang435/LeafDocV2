@@ -22,7 +22,7 @@ import javax.inject.Singleton
 
 /**
  * OpenAI ChatGPT AI provider implementation.
- * Uses GPT-4o for comprehensive corn leaf disease diagnosis.
+ * Uses GPT-6.1 Terra for comprehensive corn leaf disease diagnosis.
  */
 @Singleton
 class ChatGptAiProvider @Inject constructor(
@@ -33,7 +33,12 @@ class ChatGptAiProvider @Inject constructor(
 
     companion object {
         private const val OPENAI_API_URL = "https://api.openai.com/v1/chat/completions"
-        private const val GPT_MODEL = "gpt-4o"
+        // gpt-4o shuts down on 2027-01-14. gpt-6.1-terra is the mid-priced current model and
+        // is supported on Chat Completions with image input.
+        private const val GPT_MODEL = "gpt-6.1-terra"
+        // Reasoning tokens count against max_completion_tokens, so leave room for them on top
+        // of the template's answer budget.
+        private const val MIN_COMPLETION_TOKENS = 16_000
         private const val MAX_IMAGE_SIZE_BYTES = 20_000_000 // 20MB limit for OpenAI
     }
 
@@ -70,8 +75,10 @@ class ChatGptAiProvider @Inject constructor(
                         )
                     )
                 ),
-                maxTokens = maxTokens,
-                temperature = temperature.toDouble()
+                maxCompletionTokens = maxOf(maxTokens, MIN_COMPLETION_TOKENS),
+                // Structured extraction, not a reasoning task: keep reasoning light.
+                reasoningEffort = "low",
+                responseFormat = OpenAiResponseFormat(type = "json_object")
             )
 
             val requestBodyJson = gson.toJson(requestBody)
@@ -136,7 +143,9 @@ class ChatGptAiProvider @Inject constructor(
             val openAiResponse = gson.fromJson(responseBody, OpenAiResponse::class.java)
 
             // Extract message content
-            val messageContent = openAiResponse.choices.firstOrNull()?.message?.content
+            val message = openAiResponse.choices.firstOrNull()?.message
+            message?.refusal?.let { throw Exception("ChatGPT declined to analyze this image: $it") }
+            val messageContent = message?.content?.takeIf { it.isNotBlank() }
                 ?: throw Exception("No content in OpenAI response")
 
             // Extract JSON from response
@@ -205,9 +214,19 @@ class ChatGptAiProvider @Inject constructor(
 private data class OpenAiRequest(
     val model: String,
     val messages: List<OpenAiMessage>,
-    @SerializedName("max_tokens")
-    val maxTokens: Int,
-    val temperature: Double
+    // max_tokens is deprecated in favor of max_completion_tokens, which includes reasoning tokens.
+    @SerializedName("max_completion_tokens")
+    val maxCompletionTokens: Int,
+    // No `temperature` field: the docs don't confirm sampling support on the GPT-6 reasoning
+    // models, so the template temperature is not forwarded to this provider.
+    @SerializedName("reasoning_effort")
+    val reasoningEffort: String,
+    @SerializedName("response_format")
+    val responseFormat: OpenAiResponseFormat
+)
+
+private data class OpenAiResponseFormat(
+    val type: String
 )
 
 private data class OpenAiMessage(
@@ -242,7 +261,9 @@ private data class OpenAiChoice(
 )
 
 private data class OpenAiResponseMessage(
-    val content: String
+    // Null when reasoning used the whole token budget or the model refused.
+    val content: String?,
+    val refusal: String?
 )
 
 // Diagnosis result parsing models

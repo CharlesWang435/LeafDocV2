@@ -109,8 +109,8 @@ Diagnosis is provided by a pluggable provider interface, so the analysis model i
 | Provider | Model configured in code |
 | --- | --- |
 | Google Gemini | `gemini-3.6-flash` (default provider) |
-| Anthropic Claude | `claude-sonnet-5` |
-| OpenAI | `gpt-4o` |
+| Anthropic Claude | `claude-opus-5-5` |
+| OpenAI | `gpt-6.1-terra` |
 
 Four prompt templates — quick check, standard analysis, detailed pathology report, and research-grade — share a common corn-disease reference set and a single JSON output contract, so results are directly comparable across providers and templates. All four are written specifically for transmittance imagery: they instruct the model to read the symptoms that backlighting reveals, such as interveinal chlorosis, translucent flecking, and water-soaked lesions, rather than surface appearance alone. Every analysis returns a health score, a primary diagnosis with a confidence value, per-disease probabilities, and treatment recommendations. Any image can be re-analysed with a different provider or template.
 

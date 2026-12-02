@@ -45,8 +45,8 @@ The system follows the **Strategy Pattern** for AI providers and **Template Meth
 ├─────────────────────────────────────────────────────────────────┤
 │  AiProviderFactory                                              │
 │  ├── GeminiAiProvider    (gemini-3.6-flash)                    │
-│  ├── ClaudeAiProvider    (claude-sonnet-5)                     │
-│  └── ChatGptAiProvider   (gpt-4o)                              │
+│  ├── ClaudeAiProvider    (claude-opus-5-5)                     │
+│  └── ChatGptAiProvider   (gpt-6.1-terra)                       │
 │                                                                  │
 │  All implement: AiProvider interface                            │
 │  └── analyzeLeafImage(bitmap, promptText) -> DiagnosisDisplay  │

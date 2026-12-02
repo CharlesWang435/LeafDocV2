@@ -5,8 +5,8 @@ package com.leafdoc.app.data.model
  */
 enum class AiProviderType {
     GEMINI,    // Google Gemini 3.6 Flash
-    CLAUDE,    // Anthropic Claude Sonnet 5 (claude-sonnet-5)
-    CHATGPT;   // OpenAI GPT-4o
+    CLAUDE,    // Anthropic Claude Opus 5.5 (claude-opus-5-5)
+    CHATGPT;   // OpenAI GPT-6.1 Terra
 
     val displayName: String
         get() = when (this) {
@@ -18,8 +18,8 @@ enum class AiProviderType {
     val description: String
         get() = when (this) {
             GEMINI -> "Fast, accurate analysis with Google's Gemini 3.6 Flash model"
-            CLAUDE -> "Detailed, nuanced diagnosis with Anthropic's Claude Sonnet 5"
-            CHATGPT -> "Comprehensive analysis with OpenAI's GPT-4o model"
+            CLAUDE -> "Detailed, nuanced diagnosis with Anthropic's Claude Opus 5.5"
+            CHATGPT -> "Comprehensive analysis with OpenAI's GPT-6.1 Terra model"
         }
 
     /**

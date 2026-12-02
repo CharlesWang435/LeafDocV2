@@ -74,7 +74,7 @@ class GeminiAiProvider @Inject constructor(
                     responseMimeType = "application/json",
                     // This is a structured extraction rather than a reasoning task, so keep
                     // thinking at the lowest level the model accepts.
-                    thinkingConfig = GeminiThinkingConfig(thinkingLevel = "low")
+                    thinkingConfig = GeminiThinkingConfig(thinkingLevel = "LOW")
                 )
             )
 

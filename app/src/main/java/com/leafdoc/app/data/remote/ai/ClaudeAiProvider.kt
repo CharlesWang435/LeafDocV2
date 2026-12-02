@@ -22,7 +22,7 @@ import javax.inject.Singleton
 
 /**
  * Anthropic Claude AI provider implementation.
- * Uses Claude Sonnet 5 for detailed, nuanced corn leaf disease diagnosis.
+ * Uses Claude Opus 5.5 for detailed, nuanced corn leaf disease diagnosis.
  */
 @Singleton
 class ClaudeAiProvider @Inject constructor(
@@ -33,8 +33,14 @@ class ClaudeAiProvider @Inject constructor(
 
     companion object {
         private const val CLAUDE_API_URL = "https://api.anthropic.com/v1/messages"
-        private const val CLAUDE_MODEL = "claude-sonnet-5"
+        private const val CLAUDE_MODEL = "claude-opus-5-5"
         private const val CLAUDE_API_VERSION = "2023-06-01"
+        // On a safety-classifier decline the API re-runs the request on a fallback model
+        // chosen by refusal category, inside the same call.
+        private const val FALLBACK_BETA = "server-side-fallback-2026-07-01"
+        // Opus 5.5 always thinks, and thinking shares max_tokens with the answer, so give the
+        // request room beyond the template's answer budget so the JSON isn't cut off.
+        private const val MIN_MAX_TOKENS = 16_000
         private const val MAX_IMAGE_SIZE_BYTES = 5_000_000 // 5MB limit for Claude
     }
 
@@ -54,7 +60,7 @@ class ClaudeAiProvider @Inject constructor(
             // Build Claude API request
             val requestBody = ClaudeRequest(
                 model = CLAUDE_MODEL,
-                maxTokens = maxTokens,
+                maxTokens = maxOf(maxTokens, MIN_MAX_TOKENS),
                 messages = listOf(
                     ClaudeMessage(
                         role = "user",
@@ -74,7 +80,10 @@ class ClaudeAiProvider @Inject constructor(
                         )
                     )
                 ),
-                thinking = ClaudeThinking("disabled")
+                // Opus 5.5 rejects disabled thinking; effort is the only depth control, and
+                // its default is medium, so set it explicitly.
+                outputConfig = ClaudeOutputConfig(effort = "medium"),
+                fallbacks = "default"
             )
 
             val requestBodyJson = gson.toJson(requestBody)
@@ -83,6 +92,7 @@ class ClaudeAiProvider @Inject constructor(
                 .url(CLAUDE_API_URL)
                 .addHeader("x-api-key", apiKey)
                 .addHeader("anthropic-version", CLAUDE_API_VERSION)
+                .addHeader("anthropic-beta", FALLBACK_BETA)
                 .addHeader("content-type", "application/json")
                 .post(requestBodyJson.toRequestBody("application/json".toMediaType()))
                 .build()
@@ -138,6 +148,15 @@ class ClaudeAiProvider @Inject constructor(
     private fun parseClaudeResponse(sessionId: String, responseBody: String): Result<DiagnosisDisplay> {
         return try {
             val claudeResponse = gson.fromJson(responseBody, ClaudeResponse::class.java)
+
+            // A refusal is an HTTP 200, so check stop_reason before reading content. It means
+            // the fallback model declined too.
+            if (claudeResponse.stopReason == "refusal") {
+                throw Exception("Claude declined to analyze this image")
+            }
+            if (claudeResponse.stopReason == "max_tokens") {
+                Timber.w("Claude response hit max_tokens; JSON may be truncated")
+            }
 
             // Extract text content from response
             val responseText = claudeResponse.content
@@ -212,17 +231,18 @@ private data class ClaudeRequest(
     val model: String,
     @SerializedName("max_tokens")
     val maxTokens: Int,
-    // No `temperature` field: Claude Sonnet 5 rejects sampling parameters with a 400, so the
-    // template temperature is intentionally not forwarded to this provider.
+    // No `temperature` field: current Claude models reject sampling parameters with a 400, so
+    // the template temperature is intentionally not forwarded to this provider.
     val messages: List<ClaudeMessage>,
-    // Current Claude models run adaptive thinking when this is omitted, which shares the
-    // max_tokens budget with the answer and can truncate the JSON. This task needs a
-    // structured extraction rather than reasoning, so thinking is turned off explicitly.
-    val thinking: ClaudeThinking? = null
+    // No `thinking` field: Opus 5.5 always runs adaptive thinking and rejects "disabled".
+    @SerializedName("output_config")
+    val outputConfig: ClaudeOutputConfig,
+    // "default" routes a refusal to a fallback model by refusal category.
+    val fallbacks: String
 )
 
-private data class ClaudeThinking(
-    val type: String
+private data class ClaudeOutputConfig(
+    val effort: String
 )
 
 private data class ClaudeMessage(
@@ -253,7 +273,9 @@ private data class ClaudeImageSource(
 private data class ClaudeResponse(
     val content: List<ClaudeResponseContent>,
     val model: String,
-    val role: String
+    val role: String,
+    @SerializedName("stop_reason")
+    val stopReason: String?
 )
 
 // Deliberately a concrete class rather than a sealed hierarchy: Gson cannot instantiate an

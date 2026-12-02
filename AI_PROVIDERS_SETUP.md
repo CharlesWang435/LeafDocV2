@@ -20,12 +20,12 @@ Only providers with a key present are selectable; the rest are shown with a **NO
 | Provider | Model ID in code | Source file | Default |
 | --- | --- | --- | --- |
 | Google Gemini | `gemini-3.6-flash` | `GeminiAiProvider.kt` | Yes |
-| Anthropic Claude | `claude-sonnet-5` | `ClaudeAiProvider.kt` | No |
-| OpenAI | `gpt-4o` | `ChatGptAiProvider.kt` | No |
+| Anthropic Claude | `claude-opus-5-5` | `ClaudeAiProvider.kt` | No |
+| OpenAI | `gpt-6.1-terra` | `ChatGptAiProvider.kt` | No |
 
 ### Note on the Claude provider
 
-The Claude provider previously targeted `claude-3-5-sonnet-20241022`, which was retired on 28 October 2025 and returns HTTP 404. It now targets `claude-sonnet-5`, the current Sonnet-tier model; `claude-opus-5` is the higher-capability alternative if diagnosis quality matters more than cost.
+The Claude provider previously targeted `claude-3-5-sonnet-20241022`, which was retired on 28 October 2025 and returns HTTP 404. It now targets `claude-opus-5-5`, the current default Claude model. OpenAI's `gpt-4o` shuts down on 14 January 2027, so the ChatGPT provider targets `gpt-6.1-terra`.
 
 Two details of that provider are deliberate and worth knowing before changing them:
 
