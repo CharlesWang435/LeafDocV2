@@ -28,11 +28,11 @@ class GeminiAiProvider(
 
     companion object {
         /** The one model used for every evaluation run. Change it here only. */
-        const val MODEL_ID = "gemini-3.6-flash"
+        const val MODEL_ID = "gemini-3.8-flash"
         private const val API_URL =
             "https://generativelanguage.googleapis.com/v1beta/models/$MODEL_ID:generateContent"
         // Room for the JSON answer plus any reasoning tokens the model spends first.
-        private const val MAX_OUTPUT_TOKENS = 8192
+        private const val MAX_OUTPUT_TOKENS = 16384
         // Inline image data must keep the whole request under 20 MB; stay well below that.
         private const val MAX_IMAGE_BYTES = 7_000_000
     }
