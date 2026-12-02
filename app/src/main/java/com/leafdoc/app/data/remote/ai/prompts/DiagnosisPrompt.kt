@@ -17,11 +17,14 @@ import com.leafdoc.app.data.model.ImagingMethod
  * v2 adds fixed visual-feature fields (so runs can be compared field by field) and asks the
  * model to mark the areas its answer is based on with boxes, which the app draws on the image.
  *
+ * v3 drops the gray-card note (no card is used) and tells the model that the bare backlight
+ * panel left visible in lightbox images as a calibration reference is not leaf tissue.
+ *
  * Bump [VERSION] whenever the text changes, so every saved result names the prompt it used.
  */
 object DiagnosisPrompt {
 
-    const val VERSION = "leafdoc-eval-v2"
+    const val VERSION = "leafdoc-eval-v3"
     const val MAX_REGIONS = 8
 
     fun build(method: ImagingMethod): String = """
@@ -30,12 +33,12 @@ You are helping a plant-science student evaluate a phone-based corn leaf imaging
 HOW THE IMAGE WAS TAKEN
 - ${method.promptDescription}
 - Only a section of the leaf blade is in the frame, not the whole leaf or plant. Patterns that depend on the leaf tip, the leaf's position on the plant, or the whole plant may not be visible.
-- A neutral gray reference card may appear in the frame. Use it only as a color and brightness reference; it is not leaf tissue.
+- In backlit images, part of the bare, uncovered backlight panel may show beside the leaf as a bright, featureless area. It is the light source, not leaf tissue: leave it out of every color judgment, the affected-area estimate and the marked boxes, and do not read it as bleached or dead tissue.
 - This is an ordinary RGB phone camera, not a spectral instrument. Nothing in this image measures nitrogen or chlorophyll directly.
 
 STEP 1 - OBSERVE (before any assessment)
 Describe only what is visible: the overall color and how uniform it is; any yellowing or paleness and its pattern (uniform, stripes between the veins, along the midrib, along the margins, from the tip); the midrib and veins; any spots, lesions, pustules, streaks or dead tissue (size, shape, color, borders, distribution); and anything that limits what can be seen (blur, glare, over- or under-exposure, shadows, only part of the leaf).
-Also fill in the "visual_features" fields from what you see. "affected_area_percent" is your visual estimate of the share of the visible leaf tissue (not the gray card or background) that shows any symptom; use 0 when there is none.
+Also fill in the "visual_features" fields from what you see. "affected_area_percent" is your visual estimate of the share of the visible leaf tissue (not the backlight panel or background) that shows any symptom; use 0 when there is none.
 
 STEP 2 - MARK THE EVIDENCE
 Mark the areas of the image that your observations and assessment are based on: each symptom area (yellowing, lesions, dead tissue), and any area where glare, blur or shadow limits what you can see. Use up to ${MAX_REGIONS} boxes, each with a short label (for example "chlorosis along midrib", "tan lesion", "glare"). Give each box as "box_2d": [ymin, xmin, ymax, xmax], with every value an integer from 0 to 1000 relative to the full image (0,0 is the top-left corner). Draw boxes only around things that are actually visible. If the visible leaf has no symptom and nothing limits the view, return an empty list.
