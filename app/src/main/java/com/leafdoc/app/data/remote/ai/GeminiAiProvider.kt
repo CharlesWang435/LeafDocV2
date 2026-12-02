@@ -1,171 +1,153 @@
 package com.leafdoc.app.data.remote.ai
 
 import android.graphics.Bitmap
-import com.google.ai.client.generativeai.GenerativeModel
-import com.google.ai.client.generativeai.type.GenerationConfig
-import com.google.ai.client.generativeai.type.content
+import android.util.Base64
 import com.google.gson.Gson
-import com.google.gson.JsonSyntaxException
-import com.leafdoc.app.data.model.DiseaseInfo
-import com.leafdoc.app.data.model.DiseaseSeverity
-import com.leafdoc.app.data.model.DiagnosisDisplay
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
-
-private const val GEMINI_TIMEOUT_MS = 90_000L
+import java.io.ByteArrayOutputStream
 
 /**
- * Google Gemini AI provider implementation.
- * Uses Gemini 2.5 Flash for fast, accurate corn leaf disease diagnosis.
+ * Google Gemini, called through its REST API (generateContent) over OkHttp.
+ *
+ * Only the image and the prompt text are sent. No location, farmer/field IDs, treatment or
+ * other session metadata leave the device. Sampling settings are left at the model's defaults
+ * and recorded as such in the README; the repeatability test measures that default behavior.
  */
-@Singleton
-class GeminiAiProvider @Inject constructor(
+class GeminiAiProvider(
     private val gson: Gson,
+    private val okHttpClient: OkHttpClient,
     private val apiKey: String
 ) : AiProvider {
 
-    private fun buildModel(temperature: Float, maxTokens: Int): GenerativeModel {
-        if (!isConfigured()) {
-            throw IllegalStateException("Gemini API key not configured")
-        }
-        return GenerativeModel(
-            modelName = "gemini-2.5-flash",
-            apiKey = apiKey,
-            generationConfig = GenerationConfig.Builder().apply {
-                this.temperature = temperature
-                topK = 40
-                topP = 0.95f
-                maxOutputTokens = maxTokens
-            }.build()
-        )
+    companion object {
+        /** The one model used for every evaluation run. Change it here only. */
+        const val MODEL_ID = "gemini-3.6-flash"
+        private const val API_URL =
+            "https://generativelanguage.googleapis.com/v1beta/models/$MODEL_ID:generateContent"
+        // Room for the JSON answer plus any reasoning tokens the model spends first.
+        private const val MAX_OUTPUT_TOKENS = 8192
+        // Inline image data must keep the whole request under 20 MB; stay well below that.
+        private const val MAX_IMAGE_BYTES = 7_000_000
     }
 
-    override suspend fun analyzeLeafImage(
-        sessionId: String,
-        bitmap: Bitmap,
-        promptText: String,
-        latitude: Double?,
-        longitude: Double?,
-        temperature: Float,
-        maxTokens: Int
-    ): Result<DiagnosisDisplay> {
-        return try {
-            val content = content {
-                image(bitmap)
-                text(promptText)
-            }
+    override val providerName: String = "Google Gemini API"
+    override val modelId: String = MODEL_ID
 
-            // The SDK has no request timeout of its own; cap it so a stalled field connection
-            // fails with a clear message instead of spinning forever. (withTimeoutOrNull, not
-            // withTimeout: a TimeoutCancellationException would look like caller cancellation.)
-            val response = withTimeoutOrNull(GEMINI_TIMEOUT_MS) {
-                buildModel(temperature, maxTokens).generateContent(content)
-            } ?: throw Exception("Gemini did not respond within ${GEMINI_TIMEOUT_MS / 1000} seconds")
-            val responseText = response.text ?: throw Exception("Empty response from Gemini")
+    override fun isConfigured(): Boolean = apiKey.isNotBlank()
 
-            Timber.d("Gemini response received (%d chars)", responseText.length)
+    override suspend fun generate(bitmap: Bitmap, promptText: String): Result<ModelReply> =
+        withContext(Dispatchers.IO) {
+            try {
+                if (!isConfigured()) {
+                    throw IllegalStateException("No Gemini API key. Add GEMINI_API_KEY to local.properties and rebuild.")
+                }
 
-            parseGeminiResponse(sessionId, responseText)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Timber.e(e, "Failed to analyze leaf image with Gemini")
-            Result.failure(e)
-        }
-    }
-
-    override fun isConfigured(): Boolean {
-        return apiKey.isNotBlank()
-    }
-
-    override fun getProviderType(): String = "Gemini"
-
-    private fun parseGeminiResponse(sessionId: String, responseText: String): Result<DiagnosisDisplay> {
-        return try {
-            // Extract JSON from response (Gemini might include markdown code blocks)
-            val jsonText = extractJsonFromResponse(responseText)
-
-            val geminiResult = gson.fromJson(jsonText, GeminiDiagnosisResult::class.java)
-
-            val diseases = geminiResult.diseases?.map { disease ->
-                DiseaseInfo(
-                    name = disease.name ?: "Unknown",
-                    commonName = disease.common_name,
-                    probability = disease.probability ?: 0,
-                    description = disease.description,
-                    treatments = disease.treatments ?: emptyList(),
-                    severity = when (disease.severity?.uppercase()) {
-                        "SEVERE" -> DiseaseSeverity.SEVERE
-                        "HIGH" -> DiseaseSeverity.HIGH
-                        "MODERATE" -> DiseaseSeverity.MODERATE
-                        else -> DiseaseSeverity.LOW
-                    }
+                val body = mapOf(
+                    "contents" to listOf(
+                        mapOf(
+                            "role" to "user",
+                            "parts" to listOf(
+                                mapOf("inlineData" to mapOf("mimeType" to "image/jpeg", "data" to toBase64Jpeg(bitmap))),
+                                mapOf("text" to promptText)
+                            )
+                        )
+                    ),
+                    "generationConfig" to mapOf(
+                        "maxOutputTokens" to MAX_OUTPUT_TOKENS,
+                        "responseMimeType" to "application/json"
+                    )
                 )
-            } ?: emptyList()
 
-            val diagnosis = DiagnosisDisplay(
-                sessionId = sessionId,
-                isHealthy = geminiResult.is_healthy ?: true,
-                healthScore = geminiResult.health_score ?: 100,
-                primaryDiagnosis = geminiResult.primary_diagnosis ?: "Healthy",
-                confidence = geminiResult.confidence ?: 0,
-                diseases = diseases.sortedByDescending { it.probability },
-                suggestions = geminiResult.suggestions ?: listOf("Continue regular monitoring."),
-                leafDescription = geminiResult.leaf_description,
-                analyzedAt = System.currentTimeMillis()
-            )
+                val request = Request.Builder()
+                    .url(API_URL)
+                    .addHeader("x-goog-api-key", apiKey)
+                    .post(gson.toJson(body).toRequestBody("application/json".toMediaType()))
+                    .build()
 
-            Result.success(diagnosis)
-        } catch (e: JsonSyntaxException) {
-            // Don't fabricate a verdict from a keyword scan — a malformed response is a
-            // failure, not a diagnosis. Surface it so the UI can offer a retry.
-            Timber.e(e, "Failed to parse Gemini JSON response (%d chars)", responseText.length)
-            Result.failure(e)
-        } catch (e: Exception) {
-            Timber.e(e, "Error parsing Gemini response")
-            Result.failure(e)
+                val responseBody = retryWithBackoff {
+                    okHttpClient.newCall(request).await().use { response ->
+                        val text = response.body?.string() ?: throw Exception("Empty response from Gemini")
+                        if (isRetryableStatus(response.code)) {
+                            throw RetryableHttpException(response.code, "Gemini API busy (${response.code})")
+                        }
+                        if (!response.isSuccessful) {
+                            Timber.e("Gemini API error %d: %s", response.code, text.take(500))
+                            throw Exception("Gemini API error ${response.code}: ${errorMessage(text) ?: response.message}")
+                        }
+                        text
+                    }
+                }
+
+                val parsed = gson.fromJson(responseBody, GeminiResponse::class.java)
+                parsed.promptFeedback?.blockReason?.let { throw Exception("Gemini blocked the request ($it)") }
+                val candidate = parsed.candidates?.firstOrNull()
+                    ?: throw Exception("No answer in Gemini response")
+
+                // Thought-summary parts (thought = true) are skipped; only the answer text is kept.
+                val answer = candidate.content?.parts
+                    ?.filter { it.thought != true && !it.text.isNullOrEmpty() }
+                    ?.joinToString("") { it.text.orEmpty() }
+                    ?.takeIf { it.isNotBlank() }
+                    ?: throw Exception("Empty answer from Gemini (finish reason: ${candidate.finishReason})")
+
+                Result.success(ModelReply(text = answer, finishReason = candidate.finishReason))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Gemini request failed")
+                Result.failure(e)
+            }
         }
+
+    private fun toBase64Jpeg(bitmap: Bitmap): String {
+        val out = ByteArrayOutputStream()
+        var quality = 95
+        var bytes: ByteArray
+        do {
+            out.reset()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            bytes = out.toByteArray()
+            quality -= 5
+        } while (bytes.size > MAX_IMAGE_BYTES && quality > 10)
+        return Base64.encodeToString(bytes, Base64.NO_WRAP)
     }
 
-    private fun extractJsonFromResponse(responseText: String): String {
-        // Try to extract JSON from markdown code blocks if present
-        val jsonBlockPattern = Regex("```(?:json)?\\s*([\\s\\S]*?)```")
-        val match = jsonBlockPattern.find(responseText)
-        if (match != null) {
-            return match.groupValues[1].trim()
-        }
-
-        // Try to find JSON object directly
-        val jsonObjectPattern = Regex("\\{[\\s\\S]*}")
-        val objectMatch = jsonObjectPattern.find(responseText)
-        if (objectMatch != null) {
-            return objectMatch.value
-        }
-
-        return responseText.trim()
+    private fun errorMessage(body: String): String? = try {
+        gson.fromJson(body, GeminiErrorEnvelope::class.java)?.error?.message
+    } catch (_: Exception) {
+        null
     }
-
 }
 
-// Internal data classes for Gemini JSON parsing
-private data class GeminiDiagnosisResult(
-    val is_healthy: Boolean?,
-    val health_score: Int?,
-    val primary_diagnosis: String?,
-    val confidence: Int?,
-    val leaf_description: String?,
-    val diseases: List<GeminiDisease>?,
-    val suggestions: List<String>?
+private data class GeminiResponse(
+    val candidates: List<GeminiCandidate>?,
+    val promptFeedback: GeminiPromptFeedback?
 )
 
-private data class GeminiDisease(
-    val name: String?,
-    val common_name: String?,
-    val probability: Int?,
-    val severity: String?,
-    val description: String?,
-    val treatments: List<String>?
+private data class GeminiCandidate(
+    val content: GeminiContent?,
+    val finishReason: String?
 )
+
+private data class GeminiContent(
+    val parts: List<GeminiPart>?
+)
+
+private data class GeminiPart(
+    val text: String?,
+    val thought: Boolean?
+)
+
+private data class GeminiPromptFeedback(
+    val blockReason: String?
+)
+
+private data class GeminiErrorEnvelope(val error: GeminiError?)
+private data class GeminiError(val message: String?)

@@ -1,26 +1,41 @@
 package com.leafdoc.app.data.repository
 
+import android.content.ContentValues
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.leafdoc.app.BuildConfig
+import com.leafdoc.app.data.local.LeafSessionDao
+import com.leafdoc.app.data.model.AlternativeFinding
+import com.leafdoc.app.data.model.DiagnosisDisplay
+import com.leafdoc.app.data.model.DiagnosisLabels
+import com.leafdoc.app.data.model.DiagnosisStatus
+import com.leafdoc.app.data.model.ImagingMethod
+import com.leafdoc.app.data.model.LeafSession
+import com.leafdoc.app.data.remote.ai.AiProvider
+import com.leafdoc.app.data.remote.ai.ModelReply
+import com.leafdoc.app.data.remote.ai.prompts.DiagnosisPrompt
 import com.leafdoc.app.di.ApplicationScope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.async
-import com.google.gson.Gson
-import com.leafdoc.app.data.local.LeafSessionDao
-import com.leafdoc.app.data.model.*
-import com.leafdoc.app.data.preferences.UserPreferencesManager
-import com.leafdoc.app.data.remote.ai.AiProviderFactory
-import com.leafdoc.app.data.remote.ai.prompts.PromptLibrary
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
 import timber.log.Timber
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,49 +43,43 @@ import javax.inject.Singleton
 class DiagnosisRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     @ApplicationScope private val applicationScope: CoroutineScope,
-    private val aiProviderFactory: AiProviderFactory,
-    private val preferencesManager: UserPreferencesManager,
+    private val aiProvider: AiProvider,
     private val sessionDao: LeafSessionDao,
     private val gson: Gson
 ) {
-    /**
-     * Runs an AI diagnosis for [imagePath] and stores the result on the session.
-     *
-     * - Runs on the application scope, so leaving the Results screen doesn't abort a paid
-     *   request half-way; the screen observes the session row and picks the result up.
-     * - Fails fast (status untouched) when the device is offline.
-     * - Status transitions don't clear an earlier result: if a re-analysis fails, the previous
-     *   successful diagnosis is kept (status back to COMPLETED) and the error is returned.
-     */
-    suspend fun analyzeLeaf(
-        sessionId: String,
-        imagePath: String,
-        latitude: Double? = null,
-        longitude: Double? = null,
-        overrideProvider: AiProviderType? = null,
-        overridePromptId: String? = null
-    ): Result<DiagnosisDisplay> {
-        if (!isOnline()) {
-            return Result.failure(
-                Exception("No internet connection. Try the diagnosis again when you're back online.")
-            )
-        }
-        return applicationScope.async(Dispatchers.IO) {
-            runAnalysis(sessionId, imagePath, latitude, longitude, overrideProvider, overridePromptId)
-        }.await()
+    companion object {
+        /** Images larger than this are downscaled before upload (the stored capture is untouched). */
+        private const val MAX_UPLOAD_PIXELS = 4_000_000L
+        private const val RECORD_DIR = "diagnoses"
     }
 
-    private suspend fun runAnalysis(
-        sessionId: String,
-        imagePath: String,
-        latitude: Double?,
-        longitude: Double?,
-        overrideProvider: AiProviderType?,
-        overridePromptId: String?
-    ): Result<DiagnosisDisplay> {
-        val hadPreviousResult = sessionDao.getSessionById(sessionId)
-            ?.let { it.diagnosisStatus == DiagnosisStatus.COMPLETED && !it.diagnosisResult.isNullOrBlank() }
-            ?: false
+    private val prettyGson: Gson = GsonBuilder().setPrettyPrinting().serializeNulls().disableHtmlEscaping().create()
+
+    val modelId: String get() = aiProvider.modelId
+    val providerName: String get() = aiProvider.providerName
+    val isConfigured: Boolean get() = aiProvider.isConfigured()
+
+    /**
+     * Runs one diagnosis of [imagePath] with the fixed model and prompt, stores it on the
+     * session, and saves a record (prompt, raw reply, parsed fields, capture metadata) to
+     * app storage and to Documents/LeafDoc/diagnoses.
+     *
+     * - Runs on the application scope, so leaving the Results screen doesn't abort the request.
+     * - Fails fast (status untouched) when offline.
+     * - If a re-run fails, the previous result is kept.
+     */
+    suspend fun analyzeLeaf(sessionId: String, imagePath: String): Result<DiagnosisDisplay> {
+        if (!isOnline()) {
+            return Result.failure(Exception("No internet connection. Try again when you're back online."))
+        }
+        return applicationScope.async(Dispatchers.IO) { runAnalysis(sessionId, imagePath) }.await()
+    }
+
+    private suspend fun runAnalysis(sessionId: String, imagePath: String): Result<DiagnosisDisplay> {
+        val session = sessionDao.getSessionById(sessionId)
+            ?: return Result.failure(Exception("Session not found"))
+        val hadPreviousResult = session.diagnosisStatus == DiagnosisStatus.COMPLETED &&
+            !session.diagnosisResult.isNullOrBlank()
 
         suspend fun fail(message: String?, error: Throwable): Result<DiagnosisDisplay> {
             if (hadPreviousResult) {
@@ -86,58 +95,46 @@ class DiagnosisRepository @Inject constructor(
             sessionDao.updateDiagnosisStatus(sessionId, DiagnosisStatus.UPLOADING)
 
             val imageFile = File(imagePath)
-            if (!imageFile.exists()) {
-                return fail("Image file not found", Exception("Image file not found"))
-            }
-
-            bitmap = loadAndResizeBitmap(imageFile)
+            if (!imageFile.exists()) return fail("Image file not found", Exception("Image file not found"))
+            bitmap = loadForUpload(imageFile)
                 ?: return fail("Failed to load image", Exception("Failed to load image"))
 
             sessionDao.updateDiagnosisStatus(sessionId, DiagnosisStatus.PROCESSING)
 
-            val selectedProvider = overrideProvider ?: preferencesManager.aiProvider.first()
-            val promptTemplateId = overridePromptId ?: preferencesManager.promptTemplateId.first()
+            val method = ImagingMethod.fromName(session.imagingMethod)
+            val promptText = DiagnosisPrompt.build(method)
+            val sentWidth = bitmap.width
+            val sentHeight = bitmap.height
 
-            val aiProvider = aiProviderFactory.getProvider(selectedProvider)
-                ?: run {
-                    val msg = "AI provider ${selectedProvider.displayName} is not configured. Please check API keys in settings."
-                    return fail(msg, Exception(msg))
-                }
+            val reply = aiProvider.generate(bitmap, promptText).getOrElse { error ->
+                return fail(error.message, error)
+            }
 
-            val promptTemplate = PromptLibrary.getTemplateById(promptTemplateId)
-                ?: PromptLibrary.getStandardAnalysisTemplate()
-            val promptText = promptTemplate.buildPrompt(latitude, longitude)
+            val analyzedAt = System.currentTimeMillis()
+            val recordName = recordFileName(session, method, analyzedAt)
+            val diagnosis = parseReply(sessionId, reply.text, method, analyzedAt, recordName)
 
-            Timber.d("Using AI provider: ${selectedProvider.displayName}, Template: ${promptTemplate.info.displayName}")
-
-            val result = aiProvider.analyzeLeafImage(
-                sessionId = sessionId,
-                bitmap = bitmap,
+            saveRecord(
+                recordName = recordName,
+                session = session,
+                method = method,
+                imageFile = imageFile,
+                sentWidth = sentWidth,
+                sentHeight = sentHeight,
                 promptText = promptText,
-                latitude = latitude,
-                longitude = longitude,
-                temperature = promptTemplate.temperature,
-                maxTokens = promptTemplate.maxTokens
+                reply = reply,
+                diagnosis = diagnosis
             )
 
-            result.fold(
-                onSuccess = { diagnosis ->
-                    sessionDao.updateDiagnosis(
-                        sessionId = sessionId,
-                        status = DiagnosisStatus.COMPLETED,
-                        result = serializeDiagnosis(diagnosis),
-                        confidence = diagnosis.confidence / 100f
-                    )
-                    Result.success(diagnosis)
-                },
-                onFailure = { error ->
-                    Timber.e(error, "${selectedProvider.displayName} analysis failed")
-                    fail(error.message, error)
-                }
+            sessionDao.updateDiagnosis(
+                sessionId = sessionId,
+                status = DiagnosisStatus.COMPLETED,
+                result = gson.toJson(diagnosis),
+                confidence = null
             )
+            Result.success(diagnosis)
         } catch (e: CancellationException) {
-            // Only reachable if the whole app scope is torn down; the startup reset
-            // (resetInterruptedDiagnoses) cleans up any UPLOADING/PROCESSING left behind.
+            // Only reachable if the whole app scope is torn down; the startup reset cleans up.
             throw e
         } catch (e: Exception) {
             Timber.e(e, "Error in analyzeLeaf")
@@ -147,107 +144,224 @@ class DiagnosisRepository @Inject constructor(
         }
     }
 
+    /**
+     * Parses the model's reply against the output contract. Anything that doesn't parse is kept
+     * as an [DiagnosisLabels.UNPARSEABLE] result with the raw reply, never silently repaired.
+     */
+    private fun parseReply(
+        sessionId: String,
+        raw: String,
+        method: ImagingMethod,
+        analyzedAt: Long,
+        recordName: String
+    ): DiagnosisDisplay {
+        fun base(parseError: String?) = DiagnosisDisplay(
+            sessionId = sessionId,
+            category = DiagnosisLabels.UNPARSEABLE,
+            specificCondition = null,
+            nitrogenStatus = "cannot_determine",
+            confidence = "",
+            imageQuality = "",
+            imageQualityNotes = null,
+            observations = null,
+            reasoning = null,
+            alternatives = emptyList(),
+            wouldHelp = null,
+            rawModelOutput = raw,
+            parseError = parseError,
+            modelId = aiProvider.modelId,
+            promptVersion = DiagnosisPrompt.VERSION,
+            imagingMethod = method.name,
+            analyzedAt = analyzedAt,
+            recordFileName = recordName
+        )
+
+        val obj: JsonObject = try {
+            JsonParser.parseString(extractJsonObject(raw)).asJsonObject
+        } catch (e: Exception) {
+            return base("Reply is not a JSON object: ${e.message}")
+        }
+
+        fun str(key: String): String? =
+            obj.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+
+        val category = str("category")?.lowercase()
+            ?: return base("Reply has no \"category\" field")
+
+        val alternatives = try {
+            obj.getAsJsonArray("alternatives")?.mapNotNull { el ->
+                val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val cat = o.get("category")?.takeIf { it.isJsonPrimitive }?.asString ?: return@mapNotNull null
+                AlternativeFinding(cat.lowercase(), o.get("why")?.takeIf { it.isJsonPrimitive }?.asString)
+            } ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        return base(null).copy(
+            category = category,
+            specificCondition = str("specific_condition"),
+            nitrogenStatus = str("nitrogen_status")?.lowercase() ?: "cannot_determine",
+            confidence = str("confidence")?.lowercase() ?: "",
+            imageQuality = str("image_quality")?.lowercase() ?: "",
+            imageQualityNotes = str("image_quality_notes"),
+            observations = str("observations"),
+            reasoning = str("reasoning"),
+            alternatives = alternatives,
+            wouldHelp = str("would_help")
+        )
+    }
+
+    private fun extractJsonObject(text: String): String {
+        Regex("```(?:json)?\\s*([\\s\\S]*?)```").find(text)?.let { return it.groupValues[1].trim() }
+        val start = text.indexOf('{')
+        val end = text.lastIndexOf('}')
+        return if (start >= 0 && end > start) text.substring(start, end + 1) else text.trim()
+    }
+
+    // ---- Diagnosis records ----
+
+    private fun recordFileName(session: LeafSession, method: ImagingMethod, analyzedAt: Long): String {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(analyzedAt))
+        return CaptureNaming.baseName(session, method) + "_diag_" + stamp + ".json"
+    }
+
+    private fun saveRecord(
+        recordName: String,
+        session: LeafSession,
+        method: ImagingMethod,
+        imageFile: File,
+        sentWidth: Int,
+        sentHeight: Int,
+        promptText: String,
+        reply: ModelReply,
+        diagnosis: DiagnosisDisplay
+    ) {
+        val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).apply {
+            timeZone = TimeZone.getDefault()
+        }
+        val record = linkedMapOf<String, Any?>(
+            "record_type" to "leafdoc_diagnosis",
+            "app_version" to "${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})",
+            "session_id" to session.id,
+            "capture_name" to CaptureNaming.baseName(session, method),
+            "leaf_number" to session.leafNumber,
+            "treatment" to session.treatment,
+            "farmer_id" to session.farmerId,
+            "field_id" to session.fieldId,
+            "imaging_method" to method.name,
+            "captured_at" to iso.format(Date(session.createdAt)),
+            "analyzed_at" to iso.format(Date(diagnosis.analyzedAt)),
+            "image_file_on_device" to imageFile.name,
+            "image_sent_to_model_px" to "${sentWidth}x$sentHeight",
+            "data_sent_to_provider" to "This image (JPEG) and the prompt text below. No location or session metadata.",
+            "provider" to aiProvider.providerName,
+            "model_id" to aiProvider.modelId,
+            "sampling" to "model defaults (no temperature/top-p/top-k set)",
+            "prompt_version" to DiagnosisPrompt.VERSION,
+            "prompt_text" to promptText,
+            "finish_reason" to reply.finishReason,
+            "raw_model_output" to reply.text,
+            "parse_error" to diagnosis.parseError,
+            "parsed" to if (diagnosis.parseError == null) linkedMapOf(
+                "category" to diagnosis.category,
+                "specific_condition" to diagnosis.specificCondition,
+                "nitrogen_status" to diagnosis.nitrogenStatus,
+                "confidence" to diagnosis.confidence,
+                "image_quality" to diagnosis.imageQuality
+            ) else null
+        )
+        val json = prettyGson.toJson(record)
+
+        // 1. App-private copy (always).
+        try {
+            val dir = File(context.filesDir, RECORD_DIR).apply { mkdirs() }
+            File(dir, recordName).writeText(json)
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to save diagnosis record in app storage")
+        }
+
+        // 2. Shared copy in Documents/LeafDoc/diagnoses, reachable over USB.
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, recordName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOCUMENTS}/LeafDoc/$RECORD_DIR")
+                }
+                val uri = context.contentResolver.insert(MediaStore.Files.getContentUri("external"), values)
+                    ?: throw Exception("MediaStore insert returned null")
+                context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
+            } else {
+                val dir = File(context.getExternalFilesDir(null), RECORD_DIR).apply { mkdirs() }
+                File(dir, recordName).writeText(json)
+            }
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to export diagnosis record")
+        }
+    }
+
+    // ---- Helpers ----
+
     private fun isOnline(): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
-    private fun loadAndResizeBitmap(file: File): Bitmap? {
+
+    /** Decodes the image, downscaling to at most [MAX_UPLOAD_PIXELS] for upload. */
+    private fun loadForUpload(file: File): Bitmap? = try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var sample = 1
+        while (bounds.outWidth.toLong() * bounds.outHeight / (sample.toLong() * sample * 4) >= MAX_UPLOAD_PIXELS) {
+            sample *= 2
+        }
+        val decoded = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+        decoded?.let { bmp ->
+            val pixels = bmp.width.toLong() * bmp.height
+            if (pixels > MAX_UPLOAD_PIXELS) {
+                val scale = kotlin.math.sqrt(MAX_UPLOAD_PIXELS.toDouble() / pixels)
+                Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
+                    .also { if (it != bmp) bmp.recycle() }
+            } else bmp
+        }
+    } catch (e: Exception) {
+        Timber.e(e, "Failed to load image for upload")
+        null
+    }
+
+    /**
+     * Reads a stored result. Results saved by an older build (a different contract) return null,
+     * so the screen offers a fresh run instead of showing a misread result.
+     */
+    fun parseSavedDiagnosis(json: String?): DiagnosisDisplay? {
+        if (json.isNullOrBlank()) return null
         return try {
-            // First, get dimensions without loading full bitmap
-            val options = BitmapFactory.Options().apply {
-                inJustDecodeBounds = true
-            }
-            BitmapFactory.decodeFile(file.absolutePath, options)
-
-            // Calculate sample size to stay under max pixels
-            val maxPixels = 4_000_000 // 4 megapixels max for Gemini
-            val currentPixels = options.outWidth.toLong() * options.outHeight.toLong()
-
-            val loadOptions = BitmapFactory.Options()
-            if (currentPixels > maxPixels) {
-                val scale = kotlin.math.sqrt(maxPixels.toDouble() / currentPixels.toDouble())
-                val targetWidth = (options.outWidth * scale).toInt()
-                val targetHeight = (options.outHeight * scale).toInt()
-                loadOptions.inSampleSize = calculateInSampleSize(options, targetWidth, targetHeight)
-            }
-
-            val bitmap = BitmapFactory.decodeFile(file.absolutePath, loadOptions)
-
-            // Further resize if still too large
-            resizeBitmapIfNeeded(bitmap)
+            val parsed = gson.fromJson(json, DiagnosisDisplay::class.java)
+            // Gson can leave "non-null" Kotlin fields null when reading an older format.
+            if (parsed == null || parsed.promptVersion == null || parsed.category == null ||
+                parsed.rawModelOutput == null
+            ) null else parsed.copy(alternatives = parsed.alternatives ?: emptyList())
         } catch (e: Exception) {
-            Timber.e(e, "Failed to load bitmap from file")
+            Timber.w(e, "Failed to read saved diagnosis")
             null
         }
     }
+}
 
-    private fun resizeBitmapIfNeeded(bitmap: Bitmap): Bitmap {
-        val maxPixels = 4_000_000 // 4 megapixels max for Gemini
-        val currentPixels = bitmap.width.toLong() * bitmap.height.toLong()
-
-        return if (currentPixels > maxPixels) {
-            val scale = kotlin.math.sqrt(maxPixels.toDouble() / currentPixels.toDouble())
-            val newWidth = (bitmap.width * scale).toInt()
-            val newHeight = (bitmap.height * scale).toInt()
-            Bitmap.createScaledBitmap(bitmap, newWidth, newHeight, true)
-        } else {
-            bitmap
-        }
+/** File names shared by exported images and diagnosis records, so the two can be matched. */
+object CaptureNaming {
+    fun baseName(session: LeafSession, method: ImagingMethod): String {
+        val parts = mutableListOf("LeafDoc")
+        if (session.treatment.isNotBlank()) parts.add(clean(session.treatment))
+        parts.add("Leaf${session.leafNumber}")
+        parts.add(method.shortCode)
+        parts.add(SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(session.createdAt)))
+        parts.add(session.id.take(8))
+        return parts.joinToString("_")
     }
 
-    private fun calculateInSampleSize(
-        options: BitmapFactory.Options,
-        reqWidth: Int,
-        reqHeight: Int
-    ): Int {
-        val (height, width) = options.outHeight to options.outWidth
-        var inSampleSize = 1
-
-        if (height > reqHeight || width > reqWidth) {
-            val halfHeight = height / 2
-            val halfWidth = width / 2
-
-            while ((halfHeight / inSampleSize) >= reqHeight && (halfWidth / inSampleSize) >= reqWidth) {
-                inSampleSize *= 2
-            }
-        }
-        return inSampleSize
-    }
-
-    private fun serializeDiagnosis(diagnosis: DiagnosisDisplay): String {
-        return gson.toJson(diagnosis)
-    }
-
-    fun parseSavedDiagnosis(sessionId: String, json: String?): DiagnosisDisplay? {
-        if (json.isNullOrBlank()) return null
-
-        return try {
-            gson.fromJson(json, DiagnosisDisplay::class.java)
-        } catch (e: Exception) {
-            Timber.w(e, "Failed to parse saved diagnosis JSON")
-            // Fallback for legacy format
-            try {
-                val isHealthy = json.contains("\"isHealthy\":true") || json.contains("\"is_healthy\":true")
-                val healthScore = Regex("\"health[Ss]core\":(\\d+)").find(json)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                val primaryDiagnosis = Regex("\"primary[Dd]iagnosis\":\"([^\"]+)\"").find(json)?.groupValues?.get(1)
-                val confidence = Regex("\"confidence\":(\\d+)").find(json)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-
-                DiagnosisDisplay(
-                    sessionId = sessionId,
-                    isHealthy = isHealthy,
-                    healthScore = healthScore,
-                    primaryDiagnosis = primaryDiagnosis,
-                    confidence = confidence,
-                    diseases = emptyList(),
-                    suggestions = emptyList(),
-                    leafDescription = null,
-                    analyzedAt = System.currentTimeMillis()
-                )
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to parse legacy diagnosis format")
-                null
-            }
-        }
-    }
+    private fun clean(s: String): String =
+        s.trim().take(24).replace(Regex("[^A-Za-z0-9-]+"), "-").trim('-').ifEmpty { "x" }
 }

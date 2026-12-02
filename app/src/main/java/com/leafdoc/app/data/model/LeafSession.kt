@@ -5,7 +5,10 @@ import androidx.room.PrimaryKey
 import java.util.UUID
 
 /**
- * Represents a complete leaf imaging session containing multiple stitched segments.
+ * One captured leaf image (a single-segment session) and its diagnosis.
+ *
+ * The location columns are kept so the database schema matches earlier versions, but the
+ * evaluation build never collects location: they are always null.
  */
 @Entity(tableName = "leaf_sessions")
 data class LeafSession(
@@ -15,6 +18,8 @@ data class LeafSession(
     val fieldId: String = "",
     val treatment: String = "",
     val leafNumber: Int = 1,
+    /** [ImagingMethod] name: how the image was taken (LeafDoc clamp or handheld). */
+    val imagingMethod: String = ImagingMethod.LEAFDOC_CLAMP.name,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val latitude: Double? = null,

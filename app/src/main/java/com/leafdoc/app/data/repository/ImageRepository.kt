@@ -299,14 +299,10 @@ class ImageRepository @Inject constructor(
         val fileName = customFileName
             ?: "LeafDoc_${dateFormat.format(Date())}.${settings.format.extension}"
 
-        // Full-sensor JPEGs exported as JPEG: copy the original bytes (lossless, keeps EXIF,
-        // no giant bitmap). Smaller images still go through the re-encode path below.
+        // JPEG exported as JPEG: always copy the original bytes, so the exported file is exactly
+        // the image the app stored and diagnosed (no second lossy encode, EXIF kept).
         if ((srcExt == "jpg" || srcExt == "jpeg") && settings.format == ImageFormat.JPEG) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(imagePath, bounds)
-            if (bounds.outWidth.toLong() * bounds.outHeight > BYTE_COPY_PIXELS) {
-                return@withContext exportRawBytes(sourceFile, fileName, "image/jpeg", settings)
-            }
+            return@withContext exportRawBytes(sourceFile, fileName, "image/jpeg", settings)
         }
 
         val bitmap = BitmapFactory.decodeFile(imagePath) ?: return@withContext null

@@ -54,20 +54,15 @@ class LeafSessionRepository @Inject constructor(
         fieldId: String = "",
         treatment: String = "",
         leafNumber: Int = 1,
-        latitude: Double? = null,
-        longitude: Double? = null,
-        altitude: Double? = null,
-        locationAccuracy: Float? = null
+        imagingMethod: String
     ): LeafSession {
+        // No location is collected in the evaluation build; the location columns stay null.
         val session = LeafSession(
             farmerId = farmerId,
             fieldId = fieldId,
             treatment = treatment,
             leafNumber = leafNumber,
-            latitude = latitude,
-            longitude = longitude,
-            altitude = altitude,
-            locationAccuracy = locationAccuracy
+            imagingMethod = imagingMethod
         )
         sessionDao.insertSession(session)
         return session

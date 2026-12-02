@@ -9,7 +9,7 @@ import com.leafdoc.app.data.preferences.UserPreferencesManager
 import com.leafdoc.app.data.repository.DiagnosisRepository
 import com.leafdoc.app.data.repository.LeafSessionRepository
 import com.leafdoc.app.data.repository.ImageRepository
-import com.leafdoc.app.util.LocationManager
+import com.leafdoc.app.data.remote.ai.AiProvider
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -49,19 +49,10 @@ object AppModule {
     fun provideDiagnosisRepository(
         @ApplicationContext context: Context,
         @ApplicationScope applicationScope: CoroutineScope,
-        aiProviderFactory: com.leafdoc.app.data.remote.ai.AiProviderFactory,
-        preferencesManager: UserPreferencesManager,
+        aiProvider: AiProvider,
         sessionDao: LeafSessionDao,
         gson: Gson
     ): DiagnosisRepository {
-        return DiagnosisRepository(
-            context, applicationScope, aiProviderFactory, preferencesManager, sessionDao, gson
-        )
-    }
-
-    @Provides
-    @Singleton
-    fun provideLocationManager(@ApplicationContext context: Context): LocationManager {
-        return LocationManager(context)
+        return DiagnosisRepository(context, applicationScope, aiProvider, sessionDao, gson)
     }
 }

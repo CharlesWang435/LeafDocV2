@@ -21,33 +21,20 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.leafdoc.app"
+        // Evaluation build: its own package, so it installs next to the full LeafDoc app.
+        applicationId = "com.leafdoc.app.eval"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = "1.0.0-eval"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // API Keys loaded from local.properties for security
-        // Add these keys to local.properties:
-        // GEMINI_API_KEY=your_key_here
-        // CLAUDE_API_KEY=your_key_here
-        // CHATGPT_API_KEY=your_key_here
+        // Gemini key from local.properties (git-ignored): GEMINI_API_KEY=your_key_here
         buildConfigField(
             "String",
             "GEMINI_API_KEY",
             "\"${localProperties.getProperty("GEMINI_API_KEY", "")}\""
-        )
-        buildConfigField(
-            "String",
-            "CLAUDE_API_KEY",
-            "\"${localProperties.getProperty("CLAUDE_API_KEY", "")}\""
-        )
-        buildConfigField(
-            "String",
-            "CHATGPT_API_KEY",
-            "\"${localProperties.getProperty("CHATGPT_API_KEY", "")}\""
         )
     }
 
@@ -136,17 +123,11 @@ dependencies {
     // Permissions
     implementation(libs.accompanist.permissions)
 
-    // Google Play Services Location
-    implementation(libs.play.services.location)
-
     // ExifInterface for image metadata
     implementation(libs.exifinterface)
 
     // Logging
     implementation(libs.timber)
-
-    // Google Generative AI (Gemini)
-    implementation(libs.generativeai)
 
     // Testing
     testImplementation(libs.junit)

@@ -10,7 +10,7 @@ import com.leafdoc.app.data.model.LeafSession
 
 @Database(
     entities = [LeafSession::class, LeafSegment::class],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -43,9 +43,19 @@ abstract class LeafDocDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // Record how each image was taken (LeafDoc clamp vs handheld)
+                database.execSQL(
+                    "ALTER TABLE leaf_sessions ADD COLUMN imagingMethod TEXT NOT NULL DEFAULT 'LEAFDOC_CLAMP'"
+                )
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
-            MIGRATION_2_3
+            MIGRATION_2_3,
+            MIGRATION_3_4
         )
     }
 }

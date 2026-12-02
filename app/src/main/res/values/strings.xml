@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">LeafDoc</string>
+    <string name="app_name">LeafDoc Eval</string>
 
     <!-- Camera Screen -->
     <string name="camera_permission_required">Camera Permission Required</string>

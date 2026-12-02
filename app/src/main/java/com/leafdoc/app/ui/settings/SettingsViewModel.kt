@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.leafdoc.app.data.model.*
 import com.leafdoc.app.data.preferences.UserPreferencesManager
+import com.leafdoc.app.data.remote.ai.AiProvider
 import com.leafdoc.app.data.repository.ImageRepository
 import com.leafdoc.app.data.repository.StorageInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -14,8 +15,11 @@ import javax.inject.Inject
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val preferencesManager: UserPreferencesManager,
-    private val imageRepository: ImageRepository
+    private val imageRepository: ImageRepository,
+    private val aiProvider: AiProvider
 ) : ViewModel() {
+
+    val modelId: String get() = aiProvider.modelId
 
     val cameraSettings = preferencesManager.cameraSettings
         .stateIn(viewModelScope, SharingStarted.Lazily, CameraSettings())
@@ -76,14 +80,6 @@ class SettingsViewModel @Inject constructor(
     }
 
     // Camera Settings
-    fun updateCaptureFormat(format: CaptureFormat) {
-        viewModelScope.launch {
-            preferencesManager.updateCameraSettings(
-                cameraSettings.value.copy(captureFormat = format)
-            )
-        }
-    }
-
     fun updateGridOverlay(type: GridOverlayType) {
         viewModelScope.launch {
             preferencesManager.updateCameraSettings(

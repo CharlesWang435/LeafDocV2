@@ -27,27 +27,18 @@ import com.leafdoc.app.data.model.*
 @Composable
 fun SettingsScreen(
     onNavigateBack: () -> Unit,
-    onNavigateToAiSettings: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val cameraSettings by viewModel.cameraSettings.collectAsStateWithLifecycle()
-    val exportSettings by viewModel.exportSettings.collectAsStateWithLifecycle()
     val farmerId by viewModel.farmerId.collectAsStateWithLifecycle()
     val fieldId by viewModel.fieldId.collectAsStateWithLifecycle()
     val farmerIdOptions by viewModel.farmerIdOptions.collectAsStateWithLifecycle()
     val fieldIdOptions by viewModel.fieldIdOptions.collectAsStateWithLifecycle()
     val treatmentOptions by viewModel.treatmentOptions.collectAsStateWithLifecycle()
-    val overlapPercentage by viewModel.overlapPercentage.collectAsStateWithLifecycle()
-    val autoSaveSegments by viewModel.autoSaveSegments.collectAsStateWithLifecycle()
     val vibrateOnCapture by viewModel.vibrateOnCapture.collectAsStateWithLifecycle()
     val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
     val storageInfo by viewModel.storageInfo.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-    // Midrib alignment settings
-    val midribAlignmentEnabled by viewModel.midribAlignmentEnabled.collectAsStateWithLifecycle()
-    val midribSearchTolerance by viewModel.midribSearchTolerance.collectAsStateWithLifecycle()
-    val midribGuideEnabled by viewModel.midribGuideEnabled.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(uiState.message) {
@@ -147,31 +138,17 @@ fun SettingsScreen(
                 )
             }
 
-            // AI Diagnosis Section
-            SettingsSection(title = "AI Diagnosis") {
-                SettingsNavigationRow(
-                    label = "AI Provider & Prompts",
-                    description = "Choose AI model and analysis type",
-                    icon = Icons.Default.Psychology,
-                    onClick = onNavigateToAiSettings
-                )
+            // Evaluation build — fixed, so every diagnosis in the pilot uses the same setup.
+            SettingsSection(title = "Evaluation build") {
+                SettingsInfoRow(label = "AI model", value = viewModel.modelId)
+                SettingsInfoRow(label = "Prompt version", value = com.leafdoc.app.data.remote.ai.prompts.DiagnosisPrompt.VERSION)
+                SettingsInfoRow(label = "Capture format", value = "JPEG")
+                SettingsInfoRow(label = "Location", value = "Not collected")
+                HelpText("Diagnosis sends only the image and the prompt to the model. Every run is saved as a JSON record in Documents/LeafDoc/diagnoses; images are exported to Pictures/LeafDoc.")
             }
 
             // Camera Settings Section
             SettingsSection(title = "Camera") {
-                // Capture Format (only formats viewable/analyzable in-app: JPEG, PNG.
-                // TIFF and RAW are offered at export time, not capture.)
-                val captureFormats = remember { CaptureFormat.entries.filter { it.isAvailable } }
-                SettingsDropdown(
-                    label = "Capture Format",
-                    value = cameraSettings.captureFormat.displayName,
-                    options = captureFormats.map { it.displayName },
-                    onSelect = { index ->
-                        viewModel.updateCaptureFormat(captureFormats[index])
-                    },
-                    icon = Icons.Default.Image
-                )
-
                 // Resolution
                 SettingsDropdown(
                     label = "Default Resolution",
@@ -195,61 +172,6 @@ fun SettingsScreen(
                 )
             }
 
-            // Export Settings Section
-            SettingsSection(title = "Export") {
-                // Format
-                SettingsDropdown(
-                    label = "Default Format",
-                    value = exportSettings.format.displayName,
-                    options = ImageFormat.entries.map { it.displayName },
-                    onSelect = { index ->
-                        viewModel.updateExportFormat(ImageFormat.entries[index])
-                    },
-                    icon = Icons.Default.Image
-                )
-
-                // Export Mode
-                SettingsDropdown(
-                    label = "Default Export Mode",
-                    value = exportSettings.exportMode.displayName,
-                    options = ExportMode.entries.map { it.displayName },
-                    onSelect = { index ->
-                        viewModel.updateExportMode(ExportMode.entries[index])
-                    },
-                    icon = Icons.Default.PhotoLibrary
-                )
-
-                // Quality (for JPEG)
-                if (exportSettings.format.supportsQuality) {
-                    SettingsSlider(
-                        label = "JPEG Quality",
-                        value = exportSettings.quality.toFloat(),
-                        valueRange = 50f..100f,
-                        valueText = "${exportSettings.quality}%",
-                        onValueChange = { viewModel.updateExportQuality(it.toInt()) }
-                    )
-                }
-
-                // Export Location
-                SettingsDropdown(
-                    label = "Save Location",
-                    value = exportSettings.exportLocation.displayName,
-                    options = ExportLocation.entries.map { it.displayName },
-                    onSelect = { index ->
-                        viewModel.updateExportLocation(ExportLocation.entries[index])
-                    },
-                    icon = Icons.Default.Folder
-                )
-
-                // Include Metadata
-                SettingsSwitch(
-                    label = "Include EXIF Metadata",
-                    checked = exportSettings.includeMetadata,
-                    onCheckedChange = { viewModel.updateIncludeMetadata(it) },
-                    icon = Icons.Default.Info
-                )
-            }
-
             // App Behavior Section
             SettingsSection(title = "Behavior") {
                 SettingsSwitch(
@@ -265,20 +187,12 @@ fun SettingsScreen(
                     onCheckedChange = { viewModel.updateKeepScreenOn(it) },
                     icon = Icons.Default.Brightness7
                 )
-
-                SettingsSwitch(
-                    label = "Auto-save Segments",
-                    checked = autoSaveSegments,
-                    onCheckedChange = { viewModel.updateAutoSaveSegments(it) },
-                    icon = Icons.Default.Save
-                )
             }
 
             // Storage Section
             SettingsSection(title = "Storage") {
                 storageInfo?.let { info ->
-                    StorageInfoRow(label = "Segments", value = info.formatSize(info.segmentsBytes))
-                    StorageInfoRow(label = "Stitched Images", value = info.formatSize(info.stitchedBytes))
+                    StorageInfoRow(label = "Images", value = info.formatSize(info.segmentsBytes))
                     StorageInfoRow(label = "Thumbnails", value = info.formatSize(info.thumbnailBytes))
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     StorageInfoRow(label = "Total", value = info.formatSize(info.totalBytes), bold = true)
@@ -310,7 +224,7 @@ fun SettingsScreen(
             SettingsSection(title = "Advanced") {
                 SettingsNavigationRow(
                     label = if (showAdvanced) "Hide advanced options" else "Show advanced options",
-                    description = "Histogram, focus peaking, zebras, stitching, midrib alignment",
+                    description = "Histogram, focus peaking, zebras",
                     icon = Icons.Default.Tune,
                     trailingIcon = if (showAdvanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                     onClick = { showAdvanced = !showAdvanced }
@@ -347,44 +261,6 @@ fun SettingsScreen(
                                 onValueChange = { viewModel.updateZebraThreshold(it.toInt()) }
                             )
                         }
-                    }
-
-                    SettingsSection(title = "Stitching") {
-                        SettingsSlider(
-                            label = "Blend Overlap",
-                            value = overlapPercentage.toFloat(),
-                            valueRange = 5f..25f,
-                            valueText = "$overlapPercentage%",
-                            onValueChange = { viewModel.updateOverlapPercentage(it.toInt()) }
-                        )
-                        HelpText("Overlap region for blending between segments. 10-15% recommended for smooth transitions.")
-                    }
-
-                    SettingsSection(title = "Midrib Alignment") {
-                        SettingsSwitch(
-                            label = "Auto-Align Midrib",
-                            description = "Automatically align leaf segments by detecting and matching the midrib (central vein)",
-                            checked = midribAlignmentEnabled,
-                            onCheckedChange = { viewModel.updateMidribAlignmentEnabled(it) },
-                            icon = Icons.Default.AutoFixHigh
-                        )
-                        if (midribAlignmentEnabled) {
-                            SettingsSlider(
-                                label = "Search Tolerance",
-                                value = midribSearchTolerance.toFloat(),
-                                valueRange = 20f..80f,
-                                valueText = "$midribSearchTolerance%",
-                                onValueChange = { viewModel.updateMidribSearchTolerance(it.toInt()) }
-                            )
-                            HelpText("How much of the image height to search for the midrib. Higher values handle more vertical drift but may be slower.")
-                        }
-                        SettingsSwitch(
-                            label = "Show Midrib Guide",
-                            description = "Display a horizontal guide line on the camera preview to help align the leaf midrib",
-                            checked = midribGuideEnabled,
-                            onCheckedChange = { viewModel.updateMidribGuideEnabled(it) },
-                            icon = Icons.Default.Straighten
-                        )
                     }
                 }
             }
