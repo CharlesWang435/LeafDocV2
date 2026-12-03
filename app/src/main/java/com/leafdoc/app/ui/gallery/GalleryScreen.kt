@@ -61,6 +61,9 @@ fun GalleryScreen(
     val isSelectionMode by viewModel.isSelectionMode.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    val batch by viewModel.batch.collectAsStateWithLifecycle()
+    val batchPending by viewModel.batchPending.collectAsStateWithLifecycle()
+    var showBatchConfirm by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val haptics = rememberLeafHaptics()
@@ -107,6 +110,12 @@ fun GalleryScreen(
                                 tint = MaterialTheme.colorScheme.error
                             )
                         }
+                    } else if (!batch.running) {
+                        TextButton(onClick = { viewModel.countBatch(); showBatchConfirm = true }) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Diagnose all")
+                        }
                     }
                 }
             )
@@ -117,6 +126,35 @@ fun GalleryScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            if (batch.running) {
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Diagnosing ${minOf(batch.done + 1, batch.total)} of ${batch.total}" +
+                                    (if (batch.failed > 0) " · ${batch.failed} failed" else ""),
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = viewModel::stopBatch) { Text("Stop") }
+                        }
+                        batch.current?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { if (batch.total == 0) 0f else batch.done.toFloat() / batch.total },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            "Keep the phone on and the app open. You can browse results meanwhile.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+            }
             FilterRow(selected = filter, onSelect = viewModel::setFilter)
 
             when (val s = state) {
@@ -170,6 +208,41 @@ fun GalleryScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showBatchConfirm) {
+        val n = batchPending
+        AlertDialog(
+            onDismissRequest = { showBatchConfirm = false },
+            icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
+            title = { Text("Diagnose all captures?") },
+            text = {
+                Text(
+                    when (n) {
+                        null -> "Counting…"
+                        0 -> "Nothing to do: every capture already has its runs with the current model and prompt."
+                        else -> "$n run(s) to do, one after another. Group TEST is skipped; the first GROWN capture " +
+                            "of each leaf and method gets a repeat run. Runs already saved are not repeated."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = (n ?: 0) > 0,
+                    onClick = { viewModel.startBatch(); showBatchConfirm = false }
+                ) { Text("Start") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchConfirm = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    LaunchedEffect(batch.finishedMessage) {
+        batch.finishedMessage?.let {
+            snackbarHostState.showSnackbar(it, withDismissAction = true, duration = SnackbarDuration.Long)
+            viewModel.clearBatchMessage()
         }
     }
 

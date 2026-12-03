@@ -16,8 +16,25 @@ import javax.inject.Inject
 @HiltViewModel
 class GalleryViewModel @Inject constructor(
     private val sessionRepository: LeafSessionRepository,
-    private val imageRepository: ImageRepository
+    private val imageRepository: ImageRepository,
+    private val batchDiagnoser: com.leafdoc.app.data.repository.BatchDiagnoser
 ) : ViewModel() {
+
+    /** Batch "Diagnose all" progress (runs on the app scope, survives leaving the screen). */
+    val batch = batchDiagnoser.state
+
+    /** Runs still missing; null until counted. Shown in the confirm dialog. */
+    private val _batchPending = MutableStateFlow<Int?>(null)
+    val batchPending: StateFlow<Int?> = _batchPending.asStateFlow()
+
+    fun countBatch() {
+        _batchPending.value = null
+        viewModelScope.launch { _batchPending.value = batchDiagnoser.pendingCount() }
+    }
+
+    fun startBatch() = batchDiagnoser.start()
+    fun stopBatch() = batchDiagnoser.stop()
+    fun clearBatchMessage() = batchDiagnoser.clearMessage()
 
     private val _filter = MutableStateFlow(GalleryFilter.ALL)
     val filter: StateFlow<GalleryFilter> = _filter.asStateFlow()
