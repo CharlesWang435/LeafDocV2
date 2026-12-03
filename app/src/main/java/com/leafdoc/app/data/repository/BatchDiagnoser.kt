@@ -80,7 +80,9 @@ class BatchDiagnoser @Inject constructor(
                     Timber.w("Batch: ${run.label} failed: ${e.message}")
                     _state.update { it.copy(failed = it.failed + 1) }
                     val msg = e.message.orEmpty()
-                    if (msg.contains("daily quota", ignoreCase = true) || msg.contains("No internet", ignoreCase = true)) {
+                    if (msg.contains("daily quota", ignoreCase = true) || msg.contains("No internet", ignoreCase = true) ||
+                        msg.contains("no credit left", ignoreCase = true) || msg.contains("API key", ignoreCase = true)
+                    ) {
                         stopReason = msg
                     }
                 }

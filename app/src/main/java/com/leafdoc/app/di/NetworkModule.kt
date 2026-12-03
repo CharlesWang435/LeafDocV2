@@ -27,11 +27,12 @@ object NetworkModule {
     fun provideOkHttpClient(): OkHttpClient {
         return OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            // A reasoning model sends nothing until it has finished thinking, so allow minutes.
+            .readTimeout(240, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
             // Hard ceiling for a whole request (connect + upload + model time + download),
             // so a stalled connection in the field can't spin forever.
-            .callTimeout(120, TimeUnit.SECONDS)
+            .callTimeout(300, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }

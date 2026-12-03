@@ -162,7 +162,7 @@ fun ResultsScreen(
 
             if (!viewModel.isAiConfigured) {
                 NoticeCard(
-                    "AI diagnosis is not configured in this build (no Gemini API key). Captures still save normally."
+                    "AI diagnosis is not configured in this build (no OpenAI API key). Captures still save normally."
                 )
             }
 

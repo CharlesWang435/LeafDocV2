@@ -36,6 +36,12 @@ android {
             "GEMINI_API_KEY",
             "\"${localProperties.getProperty("GEMINI_API_KEY", "")}\""
         )
+        // OpenAI key (the diagnosis provider since 2026-12-03): CHATGPT_API_KEY=your_key_here
+        buildConfigField(
+            "String",
+            "CHATGPT_API_KEY",
+            "\"${localProperties.getProperty("CHATGPT_API_KEY", "")}\""
+        )
     }
 
     buildTypes {
