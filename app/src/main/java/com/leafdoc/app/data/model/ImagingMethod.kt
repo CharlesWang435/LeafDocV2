@@ -16,7 +16,7 @@ enum class ImagingMethod(
     LEAFDOC_CLAMP(
         displayName = "LeafDoc lightbox",
         shortCode = "CLAMP",
-        promptDescription = "Taken in the LeafDoc lightbox: the leaf section lies flat on a diffused " +
+        promptDescription = "Taken in the LeafDoc lightbox: the leaf piece lies flat on a diffused " +
             "LED-backlit window inside a closed box, and the phone, fixed on the lid, photographs light " +
             "transmitted through the blade at a fixed distance and angle. Veins and the midrib show as " +
             "lines in the transmitted light."
@@ -25,7 +25,7 @@ enum class ImagingMethod(
         displayName = "Phone only",
         shortCode = "HANDHELD",
         promptDescription = "Taken with the phone alone, held by hand under whatever ambient light was " +
-            "present, with no lightbox and no backlight. Lighting, angle and background were not controlled."
+            "present, with the leaf piece lying on a surface, no lightbox and no backlight. Lighting, angle and background were not controlled."
     );
 
     companion object {

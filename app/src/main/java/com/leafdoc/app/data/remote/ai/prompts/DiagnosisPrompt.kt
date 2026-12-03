@@ -24,20 +24,24 @@ import com.leafdoc.app.data.model.ImagingMethod
  * on, lightbox images are color-corrected against the bare backlight before upload when the
  * strip is usable (see BacklightNormalizer; each record says whether it was applied).
  *
+ * v5: samples are pieces cut from a leaf, so the model is told that straight cut edges, and
+ * browning or drying right along them, come from sampling and are not symptoms.
+ *
  * Bump [VERSION] whenever the text changes, so every saved result names the prompt it used.
  */
 object DiagnosisPrompt {
 
-    const val VERSION = "leafdoc-eval-v4"
+    const val VERSION = "leafdoc-eval-v5"
     const val MAX_REGIONS = 8
 
     fun build(method: ImagingMethod): String = """
-You are helping a plant-science student evaluate a phone-based corn leaf imaging prototype. Look at the attached RGB photo of part of ONE corn (Zea mays) leaf, report what you see, then give a cautious assessment.
+You are helping a plant-science student evaluate a phone-based corn leaf imaging prototype. Look at the attached RGB photo of a piece cut from ONE corn (Zea mays) leaf, report what you see, then give a cautious assessment.
 
 HOW THE IMAGE WAS TAKEN
 - ${method.promptDescription}
-- Only a section of the leaf blade is in the frame, not the whole leaf or plant. Patterns that depend on the leaf tip, the leaf's position on the plant, or the whole plant may not be visible.
-- In backlit images, part of the bare, uncovered backlight panel may show beside the leaf as a bright, featureless area. It is the light source, not leaf tissue: leave it out of every color judgment, the affected-area estimate and the marked boxes, and do not read it as bleached or dead tissue.
+- The sample is a piece cut from the leaf blade, not the whole leaf or plant. Patterns that depend on the leaf tip, the leaf's position on the plant, or the whole plant may not be visible.
+- Straight, clean edges across the piece are cuts made to take the sample, not symptoms. A thin band of browning, darkening or drying right along a cut edge is handling damage: do not count it as a symptom, in the affected-area estimate or in the marked boxes. Judge the tissue away from the cut edges.
+- In backlit images, part of the bare, uncovered backlight panel may show around the piece as a bright, featureless area. It is the light source, not leaf tissue: leave it out of every color judgment, the affected-area estimate and the marked boxes, and do not read it as bleached or dead tissue.
 - This is an ordinary RGB phone camera, not a spectral instrument. Nothing in this image measures nitrogen or chlorophyll directly.
 
 STEP 1 - OBSERVE (before any assessment)
