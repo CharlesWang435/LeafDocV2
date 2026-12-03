@@ -137,6 +137,7 @@ private fun CameraScreenContent(
     val farmerIdOptions by viewModel.farmerIdOptions.collectAsStateWithLifecycle()
     val fieldIdOptions by viewModel.fieldIdOptions.collectAsStateWithLifecycle()
     val treatmentOptions by viewModel.treatmentOptions.collectAsStateWithLifecycle()
+    val fieldLabels by viewModel.fieldLabels.collectAsStateWithLifecycle()
 
     // Focus UI state
     var showFocusPanel by remember { mutableStateOf(false) }
@@ -305,6 +306,7 @@ private fun CameraScreenContent(
                         farmerOptions = farmerIdOptions,
                         fieldOptions = fieldIdOptions,
                         treatmentOptions = treatmentOptions,
+                        labels = fieldLabels,
                         onMethodChange = { viewModel.setImagingMethod(it) },
                         onFarmerIdChange = { viewModel.setFarmerId(it) },
                         onFieldIdChange = { viewModel.setFieldId(it) },
@@ -828,6 +830,7 @@ private fun SimpleMetadataBar(
     farmerOptions: List<String>,
     fieldOptions: List<String>,
     treatmentOptions: List<String>,
+    labels: com.leafdoc.app.data.preferences.FieldLabels,
     onMethodChange: (ImagingMethod) -> Unit,
     onFarmerIdChange: (String) -> Unit,
     onFieldIdChange: (String) -> Unit,
@@ -857,11 +860,11 @@ private fun SimpleMetadataBar(
             ImagingMethodSwitch(method = method, onChange = onMethodChange, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OptionComboField(
-                    value = farmerId, onValueChange = onFarmerIdChange, label = "Farmer",
+                    value = farmerId, onValueChange = onFarmerIdChange, label = labels.farmer,
                     options = farmerOptions, colors = fieldColors, modifier = Modifier.weight(1f)
                 )
                 OptionComboField(
-                    value = fieldId, onValueChange = onFieldIdChange, label = "Field",
+                    value = fieldId, onValueChange = onFieldIdChange, label = labels.field,
                     options = fieldOptions, colors = fieldColors, modifier = Modifier.weight(1f)
                 )
             }
@@ -870,7 +873,7 @@ private fun SimpleMetadataBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OptionComboField(
-                    value = treatment, onValueChange = onTreatmentChange, label = "Treatment",
+                    value = treatment, onValueChange = onTreatmentChange, label = labels.treatment,
                     options = treatmentOptions, colors = fieldColors, modifier = Modifier.weight(1f)
                 )
                 // Leaf number stepper

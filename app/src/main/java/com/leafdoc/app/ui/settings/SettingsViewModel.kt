@@ -41,7 +41,13 @@ class SettingsViewModel @Inject constructor(
     val treatmentOptions = preferencesManager.treatmentOptions
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    val overlapPercentage = preferencesManager.overlapGuidePercentage
+    val fieldLabels = preferencesManager.fieldLabels
+        .stateIn(viewModelScope, SharingStarted.Lazily, com.leafdoc.app.data.preferences.FieldLabels.Defaults)
+
+    fun updateFieldLabels(labels: com.leafdoc.app.data.preferences.FieldLabels) =
+        viewModelScope.launch { preferencesManager.updateFieldLabels(labels) }
+
+    val overlapPercentage =preferencesManager.overlapGuidePercentage
         .stateIn(viewModelScope, SharingStarted.Lazily, 10)
 
     val autoSaveSegments = preferencesManager.autoSaveSegments

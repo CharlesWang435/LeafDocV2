@@ -10,6 +10,21 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "user_preferences")
 
+/**
+ * Display names for the three free-text capture fields. Only the labels change: the values are
+ * still stored as farmerId / fieldId / treatment (DB columns, record keys and file names), so
+ * renaming a label never changes old data.
+ */
+data class FieldLabels(
+    val farmer: String = "Operator",
+    val field: String = "Source",
+    val treatment: String = "Group"
+) {
+    companion object {
+        val Defaults = FieldLabels()
+    }
+}
+
 class UserPreferencesManager(private val context: Context) {
 
     // Camera settings keys
@@ -44,6 +59,11 @@ class UserPreferencesManager(private val context: Context) {
         val FARMER_ID_OPTIONS = stringSetPreferencesKey("farmer_id_options")
         val FIELD_ID_OPTIONS = stringSetPreferencesKey("field_id_options")
         val TREATMENT_OPTIONS = stringSetPreferencesKey("treatment_options")
+
+        // User-editable display names for those fields
+        val LABEL_FARMER = stringPreferencesKey("label_farmer")
+        val LABEL_FIELD = stringPreferencesKey("label_field")
+        val LABEL_TREATMENT = stringPreferencesKey("label_treatment")
 
         // App settings
         val OVERLAP_GUIDE_PERCENTAGE = intPreferencesKey("overlap_guide_percentage")
@@ -135,6 +155,24 @@ class UserPreferencesManager(private val context: Context) {
     }
     val treatmentOptions: Flow<List<String>> = context.dataStore.data.map { p ->
         (p[PreferencesKeys.TREATMENT_OPTIONS] ?: emptySet()).sorted()
+    }
+
+    val fieldLabels: Flow<FieldLabels> = context.dataStore.data.map { p ->
+        val d = FieldLabels.Defaults
+        FieldLabels(
+            farmer = p[PreferencesKeys.LABEL_FARMER]?.takeIf { it.isNotBlank() } ?: d.farmer,
+            field = p[PreferencesKeys.LABEL_FIELD]?.takeIf { it.isNotBlank() } ?: d.field,
+            treatment = p[PreferencesKeys.LABEL_TREATMENT]?.takeIf { it.isNotBlank() } ?: d.treatment
+        )
+    }
+
+    /** Blank resets that label to its default. */
+    suspend fun updateFieldLabels(labels: FieldLabels) {
+        context.dataStore.edit { p ->
+            p[PreferencesKeys.LABEL_FARMER] = labels.farmer.trim()
+            p[PreferencesKeys.LABEL_FIELD] = labels.field.trim()
+            p[PreferencesKeys.LABEL_TREATMENT] = labels.treatment.trim()
+        }
     }
 
     val overlapGuidePercentage: Flow<Int> = context.dataStore.data.map { preferences ->

@@ -80,6 +80,7 @@ fun ResultsScreen(
         }
     }
 
+    val fieldLabels by viewModel.fieldLabels.collectAsStateWithLifecycle()
     val sess = session
     // Analysis survives leaving the screen, so "analyzing" comes from the stored status too.
     val analyzing = uiState.isAnalyzing || sess?.diagnosisStatus == DiagnosisStatus.UPLOADING ||
@@ -196,7 +197,7 @@ fun ResultsScreen(
 
     if (showDetails && sess != null) {
         ModalBottomSheet(onDismissRequest = { showDetails = false }) {
-            CaptureDetails(sess, segments.firstOrNull())
+            CaptureDetails(sess, segments.firstOrNull(), fieldLabels)
         }
     }
 
@@ -633,7 +634,11 @@ private fun BodyBlock(title: String?, body: String) {
 }
 
 @Composable
-private fun CaptureDetails(session: LeafSession, segment: LeafSegment?) {
+private fun CaptureDetails(
+    session: LeafSession,
+    segment: LeafSegment?,
+    labels: com.leafdoc.app.data.preferences.FieldLabels
+) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -643,10 +648,10 @@ private fun CaptureDetails(session: LeafSession, segment: LeafSegment?) {
     ) {
         Text("Capture details", style = MaterialTheme.typography.titleMedium)
         LabeledRow("Imaging method", ImagingMethod.fromName(session.imagingMethod).displayName)
-        LabeledRow("Treatment", session.treatment.ifBlank { "—" })
+        LabeledRow(labels.treatment, session.treatment.ifBlank { "—" })
         LabeledRow("Leaf", session.leafNumber.toString())
-        LabeledRow("Field ID", session.fieldId.ifBlank { "—" })
-        LabeledRow("Farmer ID", session.farmerId.ifBlank { "—" })
+        LabeledRow(labels.field, session.fieldId.ifBlank { "—" })
+        LabeledRow(labels.farmer, session.farmerId.ifBlank { "—" })
         LabeledRow("Captured", dateFormat.format(Date(session.createdAt)))
         segment?.let { s ->
             if (s.width > 0) LabeledRow("Resolution", "${s.width} × ${s.height}")

@@ -34,6 +34,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import timber.log.Timber
 import java.io.File
 import java.text.SimpleDateFormat
@@ -49,7 +50,8 @@ class DiagnosisRepository @Inject constructor(
     @ApplicationScope private val applicationScope: CoroutineScope,
     private val aiProvider: AiProvider,
     private val sessionDao: LeafSessionDao,
-    private val gson: Gson
+    private val gson: Gson,
+    private val preferencesManager: com.leafdoc.app.data.preferences.UserPreferencesManager
 ) {
     companion object {
         /** Images larger than this are downscaled before upload (the stored capture is untouched). */
@@ -147,7 +149,8 @@ class DiagnosisRepository @Inject constructor(
                 promptText = promptText,
                 reply = reply,
                 diagnosis = diagnosis,
-                normalization = normalization
+                normalization = normalization,
+                fieldLabels = preferencesManager.fieldLabels.first()
             )
 
             sessionDao.updateDiagnosis(
@@ -293,7 +296,8 @@ class DiagnosisRepository @Inject constructor(
         promptText: String,
         reply: ModelReply,
         diagnosis: DiagnosisDisplay,
-        normalization: BacklightNormalizer.Result?
+        normalization: BacklightNormalizer.Result?,
+        fieldLabels: com.leafdoc.app.data.preferences.FieldLabels
     ) {
         val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).apply {
             timeZone = TimeZone.getDefault()
@@ -307,6 +311,12 @@ class DiagnosisRepository @Inject constructor(
             "treatment" to session.treatment,
             "farmer_id" to session.farmerId,
             "field_id" to session.fieldId,
+            // Display names shown in the app for the three fields above (keys never change).
+            "field_labels" to mapOf(
+                "farmer_id" to fieldLabels.farmer,
+                "field_id" to fieldLabels.field,
+                "treatment" to fieldLabels.treatment
+            ),
             "imaging_method" to method.name,
             "captured_at" to iso.format(Date(session.createdAt)),
             "analyzed_at" to iso.format(Date(diagnosis.analyzedAt)),

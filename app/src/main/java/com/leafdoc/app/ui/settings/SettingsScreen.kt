@@ -35,6 +35,7 @@ fun SettingsScreen(
     val farmerIdOptions by viewModel.farmerIdOptions.collectAsStateWithLifecycle()
     val fieldIdOptions by viewModel.fieldIdOptions.collectAsStateWithLifecycle()
     val treatmentOptions by viewModel.treatmentOptions.collectAsStateWithLifecycle()
+    val fieldLabels by viewModel.fieldLabels.collectAsStateWithLifecycle()
     val vibrateOnCapture by viewModel.vibrateOnCapture.collectAsStateWithLifecycle()
     val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
     val storageInfo by viewModel.storageInfo.collectAsStateWithLifecycle()
@@ -71,8 +72,30 @@ fun SettingsScreen(
                 .padding(paddingValues)
                 .verticalScroll(rememberScrollState())
         ) {
+            // Field labels — rename the three capture fields to fit the experiment.
+            SettingsSection(title = "Capture field names") {
+                HelpText("Rename the fields shown in capture details. Leave one blank to restore its default. Only the name changes; saved values and file names stay the same.")
+                var l1 by remember { mutableStateOf(fieldLabels.farmer) }
+                var l2 by remember { mutableStateOf(fieldLabels.field) }
+                var l3 by remember { mutableStateOf(fieldLabels.treatment) }
+                LaunchedEffect(fieldLabels) {
+                    if (l1.isNotBlank() && l1.trim() != fieldLabels.farmer) l1 = fieldLabels.farmer
+                    if (l2.isNotBlank() && l2.trim() != fieldLabels.field) l2 = fieldLabels.field
+                    if (l3.isNotBlank() && l3.trim() != fieldLabels.treatment) l3 = fieldLabels.treatment
+                }
+                fun save() = viewModel.updateFieldLabels(
+                    com.leafdoc.app.data.preferences.FieldLabels(farmer = l1, field = l2, treatment = l3)
+                )
+                SettingsTextField(label = "Field 1 (was Farmer)", value = l1,
+                    onValueChange = { l1 = it; save() }, icon = Icons.Default.Person)
+                SettingsTextField(label = "Field 2 (was Field)", value = l2,
+                    onValueChange = { l2 = it; save() }, icon = Icons.Default.Landscape)
+                SettingsTextField(label = "Field 3 (was Treatment)", value = l3,
+                    onValueChange = { l3 = it; save() }, icon = Icons.Default.Category)
+            }
+
             // User Information Section
-            SettingsSection(title = "User Information") {
+            SettingsSection(title = "Default values") {
                 // Local state to prevent cursor jumping
                 var farmerIdInput by remember { mutableStateOf(farmerId) }
                 var fieldIdInput by remember { mutableStateOf(fieldId) }
@@ -90,7 +113,7 @@ fun SettingsScreen(
                 }
 
                 SettingsTextField(
-                    label = "Default Farmer ID",
+                    label = "Default ${fieldLabels.farmer}",
                     value = farmerIdInput,
                     onValueChange = {
                         farmerIdInput = it
@@ -100,7 +123,7 @@ fun SettingsScreen(
                 )
 
                 SettingsTextField(
-                    label = "Default Field ID",
+                    label = "Default ${fieldLabels.field}",
                     value = fieldIdInput,
                     onValueChange = {
                         fieldIdInput = it
@@ -119,19 +142,19 @@ fun SettingsScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)
                 )
                 EditableOptionList(
-                    title = "Farmer IDs",
+                    title = fieldLabels.farmer,
                     options = farmerIdOptions,
                     onAdd = { viewModel.addFarmerIdOption(it) },
                     onRemove = { viewModel.removeFarmerIdOption(it) }
                 )
                 EditableOptionList(
-                    title = "Field IDs",
+                    title = fieldLabels.field,
                     options = fieldIdOptions,
                     onAdd = { viewModel.addFieldIdOption(it) },
                     onRemove = { viewModel.removeFieldIdOption(it) }
                 )
                 EditableOptionList(
-                    title = "Treatments",
+                    title = fieldLabels.treatment,
                     options = treatmentOptions,
                     onAdd = { viewModel.addTreatmentOption(it) },
                     onRemove = { viewModel.removeTreatmentOption(it) }

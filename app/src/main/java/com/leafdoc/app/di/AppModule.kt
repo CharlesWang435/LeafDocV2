@@ -51,8 +51,9 @@ object AppModule {
         @ApplicationScope applicationScope: CoroutineScope,
         aiProvider: AiProvider,
         sessionDao: LeafSessionDao,
-        gson: Gson
+        gson: Gson,
+        preferencesManager: UserPreferencesManager
     ): DiagnosisRepository {
-        return DiagnosisRepository(context, applicationScope, aiProvider, sessionDao, gson)
+        return DiagnosisRepository(context, applicationScope, aiProvider, sessionDao, gson, preferencesManager)
     }
 }

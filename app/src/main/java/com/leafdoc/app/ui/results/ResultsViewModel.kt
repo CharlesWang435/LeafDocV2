@@ -25,8 +25,12 @@ class ResultsViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val sessionRepository: LeafSessionRepository,
     private val imageRepository: ImageRepository,
-    private val diagnosisRepository: DiagnosisRepository
+    private val diagnosisRepository: DiagnosisRepository,
+    preferencesManager: com.leafdoc.app.data.preferences.UserPreferencesManager
 ) : ViewModel() {
+
+    val fieldLabels = preferencesManager.fieldLabels
+        .stateIn(viewModelScope, SharingStarted.Lazily, com.leafdoc.app.data.preferences.FieldLabels.Defaults)
 
     private val sessionId: String = savedStateHandle.get<String>("sessionId") ?: ""
 

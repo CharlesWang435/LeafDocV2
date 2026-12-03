@@ -56,6 +56,8 @@ class CameraViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val treatmentOptions: StateFlow<List<String>> = preferencesManager.treatmentOptions
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val fieldLabels: StateFlow<com.leafdoc.app.data.preferences.FieldLabels> = preferencesManager.fieldLabels
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.leafdoc.app.data.preferences.FieldLabels.Defaults)
 
     /** Whether to vibrate on capture (Settings → "Vibrate on capture"). */
     val vibrateOnCapture: StateFlow<Boolean> = preferencesManager.vibrateOnCapture
