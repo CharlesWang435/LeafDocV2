@@ -35,12 +35,15 @@ private val RETRYABLE_CODES = setOf(408, 429, 500, 502, 503, 504, 529)
 fun isRetryableStatus(code: Int) = code in RETRYABLE_CODES
 
 /**
- * Retries [block] on network failures and retryable HTTP statuses with exponential backoff.
- * Anything else (bad API key, malformed request, parse errors) fails immediately.
+ * Retries [block] on network failures and retryable HTTP statuses with exponential backoff
+ * (capped at [maxDelayMs], with jitter so retries don't arrive in lockstep). The defaults keep
+ * trying for about 1.5 minutes, which rides out short "model overloaded" (503) spells without
+ * switching models. Anything else (bad API key, malformed request, parse errors) fails immediately.
  */
 suspend fun <T> retryWithBackoff(
-    times: Int = 2,
-    initialDelayMs: Long = 1_500,
+    times: Int = 6,
+    initialDelayMs: Long = 2_000,
+    maxDelayMs: Long = 20_000,
     block: suspend () -> T
 ): T {
     var delayMs = initialDelayMs
@@ -48,10 +51,11 @@ suspend fun <T> retryWithBackoff(
         try {
             return block()
         } catch (e: IOException) {
-            Timber.w("AI request attempt ${attempt + 1} failed (${e.message}); retrying in ${delayMs}ms")
+            val wait = delayMs + (0..delayMs / 4).random()
+            Timber.w("AI request attempt ${attempt + 1} failed (${e.message}); retrying in ${wait}ms")
+            delay(wait)
         }
-        delay(delayMs)
-        delayMs *= 2
+        delayMs = (delayMs * 2).coerceAtMost(maxDelayMs)
     }
     return block()
 }
