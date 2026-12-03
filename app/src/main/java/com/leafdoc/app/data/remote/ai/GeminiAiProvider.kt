@@ -28,7 +28,9 @@ class GeminiAiProvider(
 
     companion object {
         /** The one model used for every evaluation run. Change it here only. */
-        const val MODEL_ID = "gemini-4-hydrogen"
+        // Was gemini-4-hydrogen until 2026-12-03: on the free tier it was overloaded (503) and
+        // capped at 20 requests a day, too few for the capture-day test.
+        const val MODEL_ID = "gemini-3.5-flash"
         private const val API_URL =
             "https://generativelanguage.googleapis.com/v1beta/models/$MODEL_ID:generateContent"
         // Room for the JSON answer plus any reasoning tokens the model spends first.
@@ -74,6 +76,13 @@ class GeminiAiProvider(
                 val responseBody = retryWithBackoff {
                     okHttpClient.newCall(request).await().use { response ->
                         val text = response.body?.string() ?: throw Exception("Empty response from Gemini")
+                        // A used-up daily quota won't clear by retrying: fail at once and say so.
+                        if (response.code == 429 && text.contains("PerDay")) {
+                            throw Exception(
+                                "Gemini daily quota used up for $MODEL_ID (free tier). " +
+                                    "It resets at midnight Pacific time, or enable billing for the API key."
+                            )
+                        }
                         if (isRetryableStatus(response.code)) {
                             throw RetryableHttpException(response.code, "Gemini API busy (${response.code})")
                         }
