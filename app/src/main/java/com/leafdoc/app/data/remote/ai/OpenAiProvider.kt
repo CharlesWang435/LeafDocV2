@@ -32,8 +32,8 @@ class OpenAiProvider(
         /** The one model used for every evaluation run. Change it here only. */
         // Since 2026-12-03 (was gemini-3.5-flash): the Gemini free tier was overloaded (503) and
         // capped at 20 requests per model per day, too few for the capture-day runs.
-        // gpt-6.2-astra is OpenAI's most capable model.
-        const val MODEL_ID = "gpt-6.2-astra"
+        // gpt-6.2-sol is OpenAI's everyday model; the flagship gpt-6.2-astra costs 4x as much.
+        const val MODEL_ID = "gpt-6.2-sol"
         const val REASONING_EFFORT = "medium"
         private const val API_URL = "https://api.openai.com/v1/chat/completions"
         // Room for the JSON answer plus the reasoning tokens the model spends first.
