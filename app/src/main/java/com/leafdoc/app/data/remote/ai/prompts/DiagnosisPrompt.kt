@@ -27,11 +27,16 @@ import com.leafdoc.app.data.model.ImagingMethod
  * v5: samples are pieces cut from a leaf, so the model is told that straight cut edges, and
  * browning or drying right along them, come from sampling and are not symptoms.
  *
+ * v6: the v5 pilot showed the model reading the light/dark parallel stripes of a backlit leaf
+ * (vein structure seen by transmitted light) as interveinal chlorosis, with large and unstable
+ * affected-area estimates in lightbox images. The model is now told that this striping is normal
+ * leaf structure and that only color differences beyond it count as symptoms.
+ *
  * Bump [VERSION] whenever the text changes, so every saved result names the prompt it used.
  */
 object DiagnosisPrompt {
 
-    const val VERSION = "leafdoc-eval-v5"
+    const val VERSION = "leafdoc-eval-v6"
     const val MAX_REGIONS = 8
 
     fun build(method: ImagingMethod): String = """
@@ -42,6 +47,7 @@ HOW THE IMAGE WAS TAKEN
 - The sample is a piece cut from the leaf blade, not the whole leaf or plant. Patterns that depend on the leaf tip, the leaf's position on the plant, or the whole plant may not be visible.
 - Straight, clean edges across the piece are cuts made to take the sample, not symptoms. A thin band of browning, darkening or drying right along a cut edge is handling damage: do not count it as a symptom, in the affected-area estimate or in the marked boxes. Judge the tissue away from the cut edges.
 - In backlit images, part of the bare, uncovered backlight panel may show around the piece as a bright, featureless area. It is the light source, not leaf tissue: leave it out of every color judgment, the affected-area estimate and the marked boxes, and do not read it as bleached or dead tissue.
+- In backlit images, light shines through the leaf, so the parallel veins and the tissue between them show as regular alternating darker and lighter stripes along the whole blade. This striping is normal corn leaf structure seen by transmitted light, not interveinal chlorosis: do not report it as a chlorosis pattern, do not count it in the affected-area estimate and do not mark it with boxes. Count yellowing only where tissue is clearly paler or yellower than the same kind of stripe elsewhere on the piece.
 - This is an ordinary RGB phone camera, not a spectral instrument. Nothing in this image measures nitrogen or chlorophyll directly.
 
 STEP 1 - OBSERVE (before any assessment)
