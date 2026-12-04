@@ -10,7 +10,7 @@ import com.leafdoc.app.data.model.LeafSession
 
 @Database(
     entities = [LeafSession::class, LeafSegment::class],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -43,9 +43,29 @@ abstract class LeafDocDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // LeafStudio transmittance calibration results per segment (all nullable).
+                listOf(
+                    "calibratedImagePath TEXT",
+                    "calibrationStatus TEXT",
+                    "calibrationNotes TEXT",
+                    "transmittanceR REAL",
+                    "transmittanceG REAL",
+                    "transmittanceB REAL",
+                    "mmPerPx REAL",
+                    "leafAreaMm2 REAL",
+                    "calibrationQcJson TEXT",
+                ).forEach { column ->
+                    database.execSQL("ALTER TABLE leaf_segments ADD COLUMN $column DEFAULT NULL")
+                }
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
-            MIGRATION_2_3
+            MIGRATION_2_3,
+            MIGRATION_3_4
         )
     }
 }

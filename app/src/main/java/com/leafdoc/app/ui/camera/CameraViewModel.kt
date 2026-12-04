@@ -8,7 +8,11 @@ import com.leafdoc.app.camera.CameraState
 import android.graphics.Rect as AndroidRect
 import com.leafdoc.app.data.model.*
 import com.leafdoc.app.data.preferences.UserPreferencesManager
+import com.leafdoc.app.calibration.CalibrationStatus
+import com.leafdoc.app.data.repository.CalibrationRepository
+import com.leafdoc.app.data.repository.CaptureCalibration
 import com.leafdoc.app.data.repository.ImageRepository
+import kotlinx.coroutines.Job
 import com.leafdoc.app.data.repository.LeafSessionRepository
 import com.leafdoc.app.util.LocationData
 import com.leafdoc.app.util.LocationManager
@@ -25,7 +29,8 @@ class CameraViewModel @Inject constructor(
     private val sessionRepository: LeafSessionRepository,
     private val imageRepository: ImageRepository,
     private val preferencesManager: UserPreferencesManager,
-    private val locationManager: LocationManager
+    private val locationManager: LocationManager,
+    private val calibrationRepository: CalibrationRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CameraUiState())
@@ -112,6 +117,18 @@ class CameraViewModel @Inject constructor(
     private val _pendingReviewPath = MutableStateFlow<String?>(null)
     val pendingReviewPath: StateFlow<String?> = _pendingReviewPath.asStateFlow()
     private var pendingTempPreview: java.io.File? = null
+
+    // ---- LeafStudio calibration (Settings → LeafStudio lightbox; off by default) ----
+    val calibrationEnabled: StateFlow<Boolean> = preferencesManager.leafStudioCalibration
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Calibration of the Simple-mode capture under review (null until done / when off). */
+    private val _pendingCalibration = MutableStateFlow<CaptureCalibration?>(null)
+    val pendingCalibration: StateFlow<CaptureCalibration?> = _pendingCalibration.asStateFlow()
+
+    private val _calibrating = MutableStateFlow(false)
+    val calibrating: StateFlow<Boolean> = _calibrating.asStateFlow()
+    private var calibrationJob: Job? = null
 
     private val exportSettings: StateFlow<ExportSettings> = preferencesManager.exportSettings
         .stateIn(viewModelScope, SharingStarted.Eagerly, ExportSettings())
@@ -262,14 +279,26 @@ class CameraViewModel @Inject constructor(
                 return@launch
             }
 
-            _uiState.update { it.copy(isProcessing = true, message = "Saving segment...") }
+            val calibrate = calibrationEnabled.value
+            _uiState.update { it.copy(
+                isProcessing = true,
+                message = if (calibrate) "Saving & calibrating segment..." else "Saving segment..."
+            ) }
 
             var imagePath: String? = null
             var thumbnailPath: String? = null
+            var calibratedPath: String? = null
             var croppedBitmap: Bitmap? = null
 
             try {
                 val segmentIndex = _capturedSegments.value.size
+
+                // LeafStudio calibration needs the whole, uncropped frame (the lit window is the
+                // reference), so it runs before the crop, the bitmap recycle and the DNG move.
+                val calibration = if (calibrate) {
+                    calibrationRepository.calibrate(capturedImage, "Frame ${segmentIndex + 1}")
+                } else null
+
                 val segWidth: Int
                 val segHeight: Int
 
@@ -358,20 +387,38 @@ class CameraViewModel @Inject constructor(
                     isMultiFrameSession = isMultiFrame
                 )
 
+                if (calibration != null) {
+                    calibratedPath = calibration.displayTempPath?.let {
+                        imageRepository.adoptCalibratedImage(it, session.id, segment.segmentIndex)
+                    }
+                    sessionRepository.updateSegment(calibrationRepository.applyTo(segment, calibration, calibratedPath))
+                }
+
                 // Update captured segments list
                 val segmentInfo = CapturedSegmentInfo(
                     id = segment.id,
                     index = segmentIndex,
                     imagePath = imagePath,
                     thumbnailPath = thumbnailPath,
-                    timestamp = capturedImage.timestamp
+                    timestamp = capturedImage.timestamp,
+                    calibratedPath = calibratedPath
                 )
                 _capturedSegments.update { it + segmentInfo }
 
+                val frame = segmentIndex + 1
                 _uiState.update { it.copy(
                     isProcessing = false,
                     segmentCount = _capturedSegments.value.size,
-                    message = "Segment ${segmentIndex + 1} saved. Slide leaf and capture next.",
+                    message = when (calibration?.qc?.status) {
+                        CalibrationStatus.WARN -> "Segment $frame saved (calibration: ${calibration.qc.notes.first()})."
+                        CalibrationStatus.FAIL, CalibrationStatus.ERROR ->
+                            "Segment $frame saved, not calibrated: ${calibration.qc.notes.firstOrNull().orEmpty()}"
+                        else -> "Segment $frame saved. Slide leaf and capture next."
+                    },
+                    // Retake hint: a blown-out diffuser can't be calibrated.
+                    error = if (calibration?.qc?.isOverexposed == true) {
+                        "Frame $frame: diffuser overexposed. Lower exposure about 1 EV, then Undo and retake."
+                    } else null,
                     lastCapturedThumbnail = thumbnailPath
                 )}
 
@@ -381,6 +428,9 @@ class CameraViewModel @Inject constructor(
                     try { imageRepository.deleteImage(path) } catch (_: Exception) {}
                 }
                 thumbnailPath?.let { path ->
+                    try { imageRepository.deleteImage(path) } catch (_: Exception) {}
+                }
+                calibratedPath?.let { path ->
                     try { imageRepository.deleteImage(path) } catch (_: Exception) {}
                 }
 
@@ -505,6 +555,20 @@ class CameraViewModel @Inject constructor(
     /** Holds a freshly captured image for Retake/Export review. */
     fun onSimpleCaptured(image: CapturedImage) {
         _pendingCapture.value = image
+        _pendingCalibration.value = null
+        if (calibrationEnabled.value) {
+            // Calibrate while the user reviews, so an overexposed diffuser can prompt a retake
+            // before Export. The bitmap stays alive until this job is done (clearPendingReview).
+            _calibrating.value = true
+            calibrationJob = viewModelScope.launch {
+                try {
+                    _pendingCalibration.value =
+                        calibrationRepository.calibrate(image, "Leaf ${_simpleLeafNumber.value}")
+                } finally {
+                    _calibrating.value = false
+                }
+            }
+        }
         viewModelScope.launch {
             // Resolve a file path for the review overlay: the on-disk capture if we have one,
             // otherwise a temp preview written from the in-memory bitmap.
@@ -530,9 +594,25 @@ class CameraViewModel @Inject constructor(
         pendingTempPreview?.delete()
         pendingTempPreview = null
         _pendingReviewPath.value = null
-        // Safe to recycle: the overlay renders the file path above, never this bitmap.
-        _pendingCapture.value?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+        val bitmap = _pendingCapture.value?.bitmap
         _pendingCapture.value = null
+        calibrationRepository.discard(_pendingCalibration.value)
+        _pendingCalibration.value = null
+        _calibrating.value = false
+        val job = calibrationJob
+        calibrationJob = null
+        if (job != null && job.isActive) {
+            // The calibration is still reading this bitmap: stop it, then recycle once it has
+            // actually finished (the pixel loops don't stop mid-way).
+            job.cancel()
+            viewModelScope.launch {
+                job.join()
+                bitmap?.let { if (!it.isRecycled) it.recycle() }
+            }
+        } else {
+            // Safe to recycle: the overlay renders the file path above, never this bitmap.
+            bitmap?.let { if (!it.isRecycled) it.recycle() }
+        }
     }
 
     /** Commits the pending capture: saves a single-image session AND exports it to Photos. */
@@ -540,6 +620,10 @@ class CameraViewModel @Inject constructor(
         viewModelScope.launch {
             val image = _pendingCapture.value ?: return@launch
             _uiState.update { it.copy(isProcessing = true, message = "Saving & exporting...") }
+            // Let a running calibration finish: it still reads the capture and its DNG.
+            calibrationJob?.join()
+            val calibration = _pendingCalibration.value
+            var calibratedPath: String? = null
             ensureLocation()
             try {
                 val farmerId = _simpleFarmerId.value
@@ -579,7 +663,7 @@ class CameraViewModel @Inject constructor(
                     w = bmp.width; h = bmp.height
                 }
 
-                sessionRepository.addSegment(
+                val segment = sessionRepository.addSegment(
                     sessionId = session.id,
                     imagePath = imagePath,
                     thumbnailPath = thumbPath,
@@ -592,22 +676,37 @@ class CameraViewModel @Inject constructor(
                     exposureCompensation = image.exposureCompensation,
                     isMultiFrameSession = false
                 )
+                if (calibration != null) {
+                    calibratedPath = calibration.displayTempPath?.let {
+                        imageRepository.adoptCalibratedImage(it, session.id, segment.segmentIndex)
+                    }
+                    sessionRepository.updateSegment(calibrationRepository.applyTo(segment, calibration, calibratedPath))
+                }
                 sessionRepository.completeSessionWithoutStitch(session.id)
 
-                // 3. Export the image to Photos
+                // 3. Export the image to Photos (plus the calibrated version when it's usable)
                 val settings = exportSettings.value
-                imageRepository.exportImage(
-                    imagePath,
-                    settings,
-                    simpleFileName(farmerId, fieldId, treatment, leaf, settings.format.extension)
-                )
+                val fileName = simpleFileName(farmerId, fieldId, treatment, leaf, settings.format.extension)
+                imageRepository.exportImage(imagePath, settings, fileName)
+                val exportCalibrated = calibration?.usable == true && calibratedPath != null
+                if (exportCalibrated) {
+                    imageRepository.exportImage(
+                        calibratedPath,
+                        settings,
+                        "${fileName.substringBeforeLast('.')}_calibrated.${settings.format.extension}"
+                    )
+                }
 
                 // 4. Clear pending (recycles the bitmap + deletes the temp preview), ready for next leaf
                 clearPendingReview()
 
                 _uiState.update { it.copy(
                     isProcessing = false,
-                    message = "Leaf $leaf saved & exported. Set details for the next."
+                    message = if (exportCalibrated) {
+                        "Leaf $leaf saved & exported (with calibrated copy). Set details for the next."
+                    } else {
+                        "Leaf $leaf saved & exported. Set details for the next."
+                    }
                 )}
             } catch (e: Exception) {
                 _uiState.update { it.copy(isProcessing = false, error = "Export failed: ${e.message}") }
@@ -657,6 +756,7 @@ class CameraViewModel @Inject constructor(
                 sessionRepository.deleteSegment(lastSegment.id)
                 imageRepository.deleteImage(lastSegment.imagePath)
                 lastSegment.thumbnailPath?.let { imageRepository.deleteImage(it) }
+                lastSegment.calibratedPath?.let { imageRepository.deleteImage(it) }
 
                 _capturedSegments.update { it.dropLast(1) }
 
@@ -830,5 +930,6 @@ data class CapturedSegmentInfo(
     val index: Int,
     val imagePath: String,
     val thumbnailPath: String?,
-    val timestamp: Long
+    val timestamp: Long,
+    val calibratedPath: String? = null
 )

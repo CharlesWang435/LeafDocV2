@@ -145,6 +145,9 @@ private fun CameraScreenContent(
     val simpleMode by viewModel.simpleMode.collectAsStateWithLifecycle()
     val pendingCapture by viewModel.pendingCapture.collectAsStateWithLifecycle()
     val pendingReviewPath by viewModel.pendingReviewPath.collectAsStateWithLifecycle()
+    val calibrationEnabled by viewModel.calibrationEnabled.collectAsStateWithLifecycle()
+    val pendingCalibration by viewModel.pendingCalibration.collectAsStateWithLifecycle()
+    val calibrating by viewModel.calibrating.collectAsStateWithLifecycle()
     val simpleFarmerId by viewModel.simpleFarmerId.collectAsStateWithLifecycle()
     val simpleFieldId by viewModel.simpleFieldId.collectAsStateWithLifecycle()
     val simpleTreatment by viewModel.simpleTreatment.collectAsStateWithLifecycle()
@@ -625,6 +628,9 @@ private fun CameraScreenContent(
                     reviewPath = pendingReviewPath,
                     leafNumber = simpleLeafNumber,
                     isProcessing = uiState.isProcessing,
+                    calibrationEnabled = calibrationEnabled,
+                    calibrating = calibrating,
+                    calibration = pendingCalibration,
                     onRetake = { viewModel.retakeSimple() },
                     onExport = { viewModel.exportSimpleCapture() },
                     modifier = Modifier.fillMaxSize()
@@ -1138,6 +1144,9 @@ private fun SimpleReviewOverlay(
     reviewPath: String?,
     leafNumber: Int,
     isProcessing: Boolean,
+    calibrationEnabled: Boolean,
+    calibrating: Boolean,
+    calibration: com.leafdoc.app.data.repository.CaptureCalibration?,
     onRetake: () -> Unit,
     onExport: () -> Unit,
     modifier: Modifier = Modifier
@@ -1157,20 +1166,59 @@ private fun SimpleReviewOverlay(
             )
         }
 
-        Surface(
-            color = Color.Black.copy(alpha = 0.6f),
-            shape = RoundedCornerShape(8.dp),
+        Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 16.dp)
+                .padding(top = 16.dp, start = 24.dp, end = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "Leaf $leafNumber — review",
-                color = Color.White,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-            )
+            Surface(
+                color = Color.Black.copy(alpha = 0.6f),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = "Leaf $leafNumber — review",
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+            // LeafStudio calibration QC for this capture.
+            if (calibrationEnabled && (calibrating || calibration != null)) {
+                com.leafdoc.app.ui.components.CalibrationStatusChip(
+                    status = calibration?.qc?.status?.name,
+                    calibrating = calibrating
+                )
+            }
+            val qc = calibration?.qc
+            if (qc != null && qc.isOverexposed) {
+                // Retake hint: a blown-out diffuser can't serve as the white reference.
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = "Diffuser overexposed. Lower exposure about 1 EV and retake.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            } else if (qc != null && qc.status != com.leafdoc.app.calibration.CalibrationStatus.PASS) {
+                val note = qc.notes.firstOrNull()
+                if (note != null && note != com.leafdoc.app.calibration.LeafCalibrator.NOTE_JPEG) {
+                    Surface(color = Color.Black.copy(alpha = 0.6f), shape = RoundedCornerShape(8.dp)) {
+                        Text(
+                            text = note.replaceFirstChar { it.uppercase() },
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
         }
 
         Row(

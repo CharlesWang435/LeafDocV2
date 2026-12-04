@@ -48,6 +48,7 @@ fun SettingsScreen(
     val midribAlignmentEnabled by viewModel.midribAlignmentEnabled.collectAsStateWithLifecycle()
     val midribSearchTolerance by viewModel.midribSearchTolerance.collectAsStateWithLifecycle()
     val midribGuideEnabled by viewModel.midribGuideEnabled.collectAsStateWithLifecycle()
+    val leafStudioCalibration by viewModel.leafStudioCalibration.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(uiState.message) {
@@ -193,6 +194,22 @@ fun SettingsScreen(
                     },
                     icon = Icons.Default.GridOn
                 )
+            }
+
+            // LeafStudio lightbox calibration (experimental, off by default)
+            SettingsSection(title = "LeafStudio lightbox") {
+                SettingsSwitch(
+                    label = "Calibrate captures",
+                    description = "Experimental. Uses the lit diffuser around the leaf as a white reference: " +
+                        "color-corrects and white-balances each photo, and measures leaf area from the " +
+                        "145 × 135 mm window. Only for photos taken in the LeafStudio box.",
+                    checked = leafStudioCalibration,
+                    onCheckedChange = { viewModel.updateLeafStudioCalibration(it) },
+                    icon = Icons.Default.Tune
+                )
+                if (leafStudioCalibration) {
+                    HelpText("Keep the whole lit window in frame and avoid a blown-out diffuser (lower exposure about 1 EV if the app asks). RAW/DNG capture gives exact values; JPEG is approximate.")
+                }
             }
 
             // Export Settings Section

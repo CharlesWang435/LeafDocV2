@@ -61,6 +61,9 @@ class UserPreferencesManager(private val context: Context) {
         val CROP_RECT_LOCKED = booleanPreferencesKey("crop_rect_locked")
         val CROP_RECT_ENABLED = booleanPreferencesKey("crop_rect_enabled")
 
+        // LeafStudio lightbox calibration
+        val LEAFSTUDIO_CALIBRATION = booleanPreferencesKey("leafstudio_calibration")
+
         // AI diagnosis settings
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
         val PROMPT_TEMPLATE_ID = stringPreferencesKey("prompt_template_id")
@@ -163,6 +166,14 @@ class UserPreferencesManager(private val context: Context) {
 
     val midribSearchTolerance: Flow<Int> = context.dataStore.data.map { preferences ->
         preferences[PreferencesKeys.MIDRIB_SEARCH_TOLERANCE] ?: 50 // 50% of image height
+    }
+
+    /**
+     * LeafStudio lightbox transmittance calibration of each capture. Off by default until it has
+     * been verified on real devices.
+     */
+    val leafStudioCalibration: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.LEAFSTUDIO_CALIBRATION] ?: false
     }
 
     val midribGuideEnabled: Flow<Boolean> = context.dataStore.data.map { preferences ->
@@ -300,6 +311,12 @@ class UserPreferencesManager(private val context: Context) {
     suspend fun updateMidribSearchTolerance(percentage: Int) {
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.MIDRIB_SEARCH_TOLERANCE] = percentage.coerceIn(20, 80)
+        }
+    }
+
+    suspend fun updateLeafStudioCalibration(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LEAFSTUDIO_CALIBRATION] = enabled
         }
     }
 

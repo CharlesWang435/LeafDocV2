@@ -63,6 +63,30 @@ class ImageRepository @Inject constructor(
         File(context.filesDir, "proxies").apply { mkdirs() }
     }
 
+    // LeafStudio-calibrated display JPEGs, per session (persistent app data, like segments).
+    private val calibratedDir: File by lazy {
+        File(context.filesDir, "calibrated").apply { mkdirs() }
+    }
+
+    /**
+     * Moves a calibrated display JPEG (written to the cache during capture review) into the
+     * session's calibrated folder and returns its new path.
+     */
+    suspend fun adoptCalibratedImage(
+        tempPath: String,
+        sessionId: String,
+        segmentIndex: Int
+    ): String = withContext(Dispatchers.IO) {
+        val dir = File(calibratedDir, sessionId).apply { mkdirs() }
+        val src = File(tempPath)
+        val dest = File(dir, "calibrated_${segmentIndex}_${dateFormat.format(Date())}.jpg")
+        if (!src.renameTo(dest)) {
+            src.copyTo(dest, overwrite = true)
+            src.delete()
+        }
+        dest.absolutePath
+    }
+
     suspend fun saveSegmentImage(
         bitmap: Bitmap,
         sessionId: String,
@@ -494,6 +518,7 @@ class ImageRepository @Inject constructor(
         // Delete segments
         val sessionSegmentsDir = File(segmentsDir, sessionId)
         sessionSegmentsDir.deleteRecursively()
+        File(calibratedDir, sessionId).deleteRecursively()
 
         // Delete stitched images for this session
         stitchedDir.listFiles()?.filter { it.name.contains(sessionId) }?.forEach {
@@ -511,7 +536,8 @@ class ImageRepository @Inject constructor(
     }
 
     suspend fun getStorageUsage(): StorageInfo = withContext(Dispatchers.IO) {
-        val segmentsSize = segmentsDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        val segmentsSize = (segmentsDir.walkTopDown() + calibratedDir.walkTopDown())
+            .filter { it.isFile }.sumOf { it.length() }
         val stitchedSize = stitchedDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
         val thumbnailSize = (thumbnailDir.walkTopDown() + proxyDir.walkTopDown())
             .filter { it.isFile }.sumOf { it.length() }

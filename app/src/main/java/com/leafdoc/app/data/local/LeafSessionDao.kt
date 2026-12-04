@@ -6,7 +6,10 @@ import com.leafdoc.app.data.model.LeafSession
 import kotlinx.coroutines.flow.Flow
 
 private const val COVER_SQL =
-    "COALESCE(s.stitchedImagePath, (SELECT COALESCE(g.thumbnailPath, g.imagePath) " +
+    // A usable LeafStudio-calibrated image (PASS/WARN) is the cover; otherwise the raw frame.
+    "COALESCE(s.stitchedImagePath, (SELECT COALESCE(" +
+        "CASE WHEN g.calibrationStatus IN ('PASS', 'WARN') THEN g.calibratedImagePath END, " +
+        "g.thumbnailPath, g.imagePath) " +
         "FROM leaf_segments g WHERE g.sessionId = s.id ORDER BY g.segmentIndex ASC LIMIT 1))"
 
 /** Query projection (not an entity — no schema change). */

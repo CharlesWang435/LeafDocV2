@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -216,8 +217,17 @@ fun ResultsScreen(
                 // Hero image — falls back to the first frame (its displayable proxy) when
                 // there's no stitched image.
                 val mainImagePath = current.stitchedImagePath ?: segments.firstOrNull()?.displayPath()
+                // LeafStudio calibration of the first frame, if any; its usable (PASS/WARN)
+                // calibrated image can replace the hero via the card's switch.
+                val calibrated = segments.firstOrNull { it.calibrationStatus != null }
+                val calibratedUsable = calibrated?.calibratedImagePath != null &&
+                    (calibrated.calibrationStatus == "PASS" || calibrated.calibrationStatus == "WARN")
+                var showCalibrated by rememberSaveable(calibrated?.id) { mutableStateOf(true) }
+                val heroPath = if (calibratedUsable && showCalibrated && current.stitchedImagePath == null) {
+                    calibrated.calibratedImagePath
+                } else mainImagePath
                 ImagePreviewCard(
-                    imagePath = mainImagePath,
+                    imagePath = heroPath,
                     segmentCount = current.segmentCount,
                     isStitched = current.stitchedImagePath != null,
                     modifier = Modifier
@@ -227,6 +237,16 @@ fun ResultsScreen(
 
                 // One-line context; the full details are in ⋮ → Session details.
                 SessionSummaryLine(session = current, onClick = { showDetailsSheet = true })
+
+                if (calibrated != null) {
+                    CalibrationCard(
+                        segment = calibrated,
+                        showCalibrated = showCalibrated,
+                        canShowCalibrated = calibratedUsable && current.stitchedImagePath == null,
+                        onShowCalibratedChange = { showCalibrated = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
                 DiagnosisCard(
                     session = current,
@@ -481,6 +501,61 @@ private fun SectionHeader(title: String, icon: ImageVector, trailing: @Composabl
         Spacer(Modifier.width(10.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         trailing()
+    }
+}
+
+/** LeafStudio transmittance calibration QC and measurements for one frame. */
+@Composable
+private fun CalibrationCard(
+    segment: LeafSegment,
+    showCalibrated: Boolean,
+    canShowCalibrated: Boolean,
+    onShowCalibratedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            SectionHeader("LeafStudio calibration", Icons.Default.Tune) {
+                com.leafdoc.app.ui.components.CalibrationStatusChip(status = segment.calibrationStatus)
+            }
+            if (canShowCalibrated) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Show calibrated image",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(checked = showCalibrated, onCheckedChange = onShowCalibratedChange)
+                }
+            }
+            val tR = segment.transmittanceR; val tG = segment.transmittanceG; val tB = segment.transmittanceB
+            if (tR != null && tG != null && tB != null) {
+                InfoRow(Icons.Default.Opacity, "Leaf transmittance R / G / B", "%.3f / %.3f / %.3f".format(tR, tG, tB))
+            }
+            segment.leafAreaMm2?.let { InfoRow(Icons.Default.Straighten, "Leaf area", "%.0f mm²".format(it)) }
+            segment.mmPerPx?.let { InfoRow(Icons.Default.Straighten, "Scale", "%.4f mm/px".format(it)) }
+            val notes = segment.calibrationNotes?.split("; ")?.filter { it.isNotBlank() }.orEmpty()
+            if (notes.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                notes.forEach { note ->
+                    Text(
+                        "• ${note.replaceFirstChar { it.uppercase() }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

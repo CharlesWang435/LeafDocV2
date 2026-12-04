@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -38,6 +39,28 @@ fun DiagnosisStatusChip(
         DiagnosisStatus.FAILED -> ChipStyle(c.issueContainer, c.onIssueContainer, Icons.Default.Error, "Failed")
     }
     StatusChip(label = label, icon = icon, containerColor = container, contentColor = content, modifier = modifier)
+}
+
+/**
+ * Tonal chip for a LeafStudio calibration QC status (PASS / WARN / FAIL / ERROR, as stored on
+ * the segment), or "Calibrating" while it runs.
+ */
+@Composable
+fun CalibrationStatusChip(
+    status: String?,
+    modifier: Modifier = Modifier,
+    calibrating: Boolean = false
+) {
+    val c = MaterialTheme.statusColors
+    val style = when {
+        calibrating -> ChipStyle(c.infoContainer, c.onInfoContainer, Icons.Default.Sync, "Calibrating")
+        status == "PASS" -> ChipStyle(c.healthyContainer, c.onHealthyContainer, Icons.Default.CheckCircle, "Calibrated")
+        status == "WARN" -> ChipStyle(c.warningContainer, c.onWarningContainer, Icons.Default.Warning, "Calibrated · check")
+        status == "FAIL" -> ChipStyle(c.issueContainer, c.onIssueContainer, Icons.Default.Error, "Calibration failed")
+        status == "ERROR" -> ChipStyle(c.issueContainer, c.onIssueContainer, Icons.Default.Error, "Not calibrated")
+        else -> ChipStyle(c.pendingContainer, c.onPendingContainer, Icons.Default.Schedule, "Not calibrated")
+    }
+    StatusChip(label = style.label, icon = style.icon, containerColor = style.container, contentColor = style.content, modifier = modifier)
 }
 
 @Composable

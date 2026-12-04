@@ -59,6 +59,13 @@ class SettingsViewModel @Inject constructor(
     val midribGuideEnabled = preferencesManager.midribGuideEnabled
         .stateIn(viewModelScope, SharingStarted.Lazily, false)
 
+    val leafStudioCalibration = preferencesManager.leafStudioCalibration
+        .stateIn(viewModelScope, SharingStarted.Lazily, false)
+
+    fun updateLeafStudioCalibration(enabled: Boolean) {
+        viewModelScope.launch { preferencesManager.updateLeafStudioCalibration(enabled) }
+    }
+
     private val _storageInfo = MutableStateFlow<StorageInfo?>(null)
     val storageInfo: StateFlow<StorageInfo?> = _storageInfo.asStateFlow()
 
