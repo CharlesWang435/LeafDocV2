@@ -84,3 +84,6 @@ app icon/
 Image_Stitching_Results/
 Report Material Folder/
 report_draft.md
+# Python
+__pycache__/
+*.pyc

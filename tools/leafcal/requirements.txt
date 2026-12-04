@@ -1,0 +1,4 @@
+numpy>=2.0
+opencv-python-headless>=4.8
+rawpy>=0.20   # only needed for DNG input
+pytest        # tests only
