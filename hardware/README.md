@@ -328,6 +328,7 @@ All pivot and mount screws are M3 socket head with the heads on the same side, t
 | 2026-11-30 | Pivot screws cracked the box brackets: Ø8 bosses round the pivot holes and R3 root fillets on both boxes. Camera hole Ø15 → Ø19 with an inside chamfer. A pre-reprint review list was made; the remaining items are in section 13. |
 | 2026-12-01 | Linkage 4 boss clearance tried at 0.3 mm/side: too loose for the knob lock, reverted to 0.2. |
 | 2026-12-02 | Camera hole found 17.95 mm off the lit-window centre (it had kept the original design's position): hole, chamfer and lens ring moved to the window centre and the old hole filled. Clamp lugs back to 3.75 mm (5 mm was too stiff for the knob lock). |
+| 2026-12-03 | Lid raised 48 mm (`lid_raise`) so a phone's 1× camera sees the whole lit window: lens-to-diffuser 93.8 → 141.8 mm. |
 | 2026-12-04 | Customers will use many different phones, so the lid became modular: split into base + camera top on a lip-and-rabbet joint held by magnets, with +10/+20 mm spacers sized from phone camera data. Guide rails on the light box and sleeves on the lid fix the open-lid sag. Rabbet ceilings filled at 45° and lips chamfered so everything prints without support. |
 
 ---
