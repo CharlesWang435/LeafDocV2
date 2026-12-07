@@ -67,6 +67,10 @@ android {
         }
         debug {
             isDebuggable = true
+            // Debug builds install as a separate app, "LeafStudio" (name and icon in
+            // src/debug/res), next to the base LeafDoc and the M3 eval app on test phones.
+            applicationIdSuffix = ".studio"
+            versionNameSuffix = "-studio"
         }
     }
     compileOptions {

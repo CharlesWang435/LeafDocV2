@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LeafStudio launcher icon: a green corn leaf lying on the lit (warm white) window of the
+     lightbox, on a dark box body (background colour). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <group
+        android:translateX="54"
+        android:translateY="54">
+
+        <!-- Lit diffuser window (inside the adaptive-icon safe zone) -->
+        <path
+            android:fillColor="#FFF4DC"
+            android:pathData="M-26,-24 L26,-24 Q30,-24 30,-20 L30,20 Q30,24 26,24
+                L-26,24 Q-30,24 -30,20 L-30,-20 Q-30,-24 -26,-24 Z"/>
+
+        <!-- Leaf blade -->
+        <path
+            android:fillColor="#2E7D32"
+            android:pathData="M-10,20
+                Q-12,11 -10,0
+                Q-8,-11 0,-20
+                Q8,-11 10,0
+                Q12,11 10,20
+                Q5,23 0,21
+                Q-5,23 -10,20
+                Z"/>
+
+        <!-- Midrib and parallel veins, lit from behind -->
+        <path
+            android:strokeColor="#C8E6C9"
+            android:strokeWidth="1.6"
+            android:pathData="M0,-18 L0,20"/>
+        <path
+            android:strokeColor="#A5D6A7"
+            android:strokeWidth="0.7"
+            android:pathData="M-4,-13 L-4,20 M4,-13 L4,20 M-7,-6 L-7,19 M7,-6 L7,19"/>
+    </group>
+</vector>

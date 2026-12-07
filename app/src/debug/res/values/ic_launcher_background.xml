@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- LeafStudio: dark lightbox body, so it doesn't look like the green LeafDoc icon. -->
+    <color name="ic_launcher_background">#1E2A33</color>
+</resources>
