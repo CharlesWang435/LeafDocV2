@@ -56,5 +56,8 @@ data class LeafSegment(
     val mmPerPx: Float? = null,
     val leafAreaMm2: Float? = null,
     /** The full QC record as JSON (leafcal qc_report.csv fields). */
-    val calibrationQcJson: String? = null
+    val calibrationQcJson: String? = null,
+    /** Leaf length and width in mm: sides of the smallest rotated rectangle around the leaf (schema v5). */
+    val leafLengthMm: Float? = null,
+    val leafWidthMm: Float? = null
 )

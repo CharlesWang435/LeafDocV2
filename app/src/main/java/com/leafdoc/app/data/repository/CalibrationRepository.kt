@@ -94,7 +94,9 @@ class CalibrationRepository @Inject constructor(
             transmittanceB = qc.leafTB?.toFloat(),
             mmPerPx = qc.mmPerPx?.toFloat(),
             leafAreaMm2 = qc.leafAreaMm2?.toFloat(),
-            calibrationQcJson = gson.toJson(qc)
+            calibrationQcJson = gson.toJson(qc),
+            leafLengthMm = qc.leafLengthMm?.toFloat(),
+            leafWidthMm = qc.leafWidthMm?.toFloat()
         )
     }
 

@@ -6,7 +6,7 @@
 
 The box lights the leaf from below through an opal diffuser, so the bare diffuser around the leaf is a white reference in every photo. `leafcal` finds the lit window, fits the diffuser's brightness as a smooth surface (including under the leaf), and divides the photo by it. The result is the leaf's **transmittance** per color channel: 1.0 = bare diffuser, 0 = no light through.
 
-That one division removes the phone's white balance, the LEDs' color, uneven lighting, vignetting and exposure, so two different phones give the same numbers for the same leaf. The known window size (145 × 135 mm) also gives the image scale, so leaf area comes out in mm².
+That one division removes the phone's white balance, the LEDs' color, uneven lighting, vignetting and exposure, so two different phones give the same numbers for the same leaf. The known window size (145 × 135 mm) also gives the image scale, so leaf area comes out in mm², and length and width in mm. Length and width are the sides of the smallest rotated rectangle around the leaf, so the leaf can sit at any angle. They measure only what is inside the window: for a leaf longer than the window, length is the length of the visible piece.
 
 ## Install
 
@@ -31,7 +31,7 @@ Results go to a `calibrated` subfolder:
 | `<name>_transmittance.tif` | 16-bit linear RGB transmittance (bare diffuser = 65535). Use this for measurement. |
 | `<name>_display.jpg` | sRGB image with a clean white background, for viewing and sharing |
 | `<name>_mask.png` | Leaf mask (white = leaf) |
-| `qc_report.csv` | One row per photo: status, exposure, fit quality, mm/px, leaf area, mean leaf transmittance (R, G, B) |
+| `qc_report.csv` | One row per photo: status, exposure, fit quality, mm/px, leaf area, leaf length and width, mean leaf transmittance (R, G, B) |
 
 **Optional blank frame:** a photo of the empty closed box, taken with the same phone and settings. It improves accuracy when the leaf covers most of the window. Name it with `blank` in the filename (for example `blank.jpg`) and it's picked up automatically, or pass `--blank path`.
 
@@ -46,7 +46,7 @@ Best to worst:
 For all of them:
 
 - **Don't overexpose the diffuser.** If the QC report says "diffuser overexposed", lower exposure (about −1 EV) and retake. A clipped white reference can't be used.
-- Keep the whole lit window in the frame. If you can't, there's no scale or area, and the report warns you.
+- Keep the whole lit window in the frame. If you can't, there's no scale, area, length or width, and the report warns you.
 - Use the main (1×) camera if it can focus at the box's distance.
 
 ## QC status
@@ -62,7 +62,7 @@ For all of them:
 python -m pytest tools/leafcal
 ```
 
-The tests build synthetic photos of a known leaf as two different phones would see it (different color casts, exposure and vignetting) and check that the transmittance, scale and leaf area come back within tolerance, and that the two phones agree.
+The tests build synthetic photos of a known leaf as two different phones would see it (different color casts, exposure and vignetting) and check that the transmittance, scale, leaf area, length and width come back within tolerance, and that the two phones agree.
 
 ## Limits (current version)
 

@@ -96,6 +96,9 @@ class LeafCalibratorTest {
             assertTrue("mm/px ${qc.mmPerPx}", abs(qc.mmPerPx!! - mmPerPx) / mmPerPx < 0.02)
             assertClose(expectedMeanT(), leafTOf(qc), 0.02, "leaf T vs truth")
             assertTrue("area ${qc.leafAreaMm2} vs $trueArea", abs(qc.leafAreaMm2!! - trueArea) / trueArea < 0.03)
+            // Ellipse 1000 × 650 px at 0.1 mm/px -> 100 × 65 mm.
+            assertTrue("length ${qc.leafLengthMm}", abs(qc.leafLengthMm!! - 100) / 100 < 0.02)
+            assertTrue("width ${qc.leafWidthMm}", abs(qc.leafWidthMm!! - 65) / 65 < 0.02)
         }
         assertClose(leafTOf(a), leafTOf(b), 0.01, "phone A vs B")
     }
@@ -148,6 +151,8 @@ class LeafCalibratorTest {
         assertTrue(qc.notes.toString(), LeafCalibrator.NOTE_NO_SCALE in qc.notes)
         assertNull(qc.mmPerPx)
         assertNull(qc.leafAreaMm2)
+        assertNull(qc.leafLengthMm)
+        assertNull(qc.leafWidthMm)
     }
 
     // ------------------------------------------------------------------ DNG reader

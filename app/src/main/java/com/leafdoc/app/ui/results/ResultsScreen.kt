@@ -542,6 +542,10 @@ private fun CalibrationCard(
                 InfoRow(Icons.Default.Opacity, "Leaf transmittance R / G / B", "%.3f / %.3f / %.3f".format(tR, tG, tB))
             }
             segment.leafAreaMm2?.let { InfoRow(Icons.Default.Straighten, "Leaf area", "%.0f mm²".format(it)) }
+            val len = segment.leafLengthMm; val wid = segment.leafWidthMm
+            if (len != null && wid != null) {
+                InfoRow(Icons.Default.Straighten, "Leaf length × width", "%.1f × %.1f mm".format(len, wid))
+            }
             segment.mmPerPx?.let { InfoRow(Icons.Default.Straighten, "Scale", "%.4f mm/px".format(it)) }
             val notes = segment.calibrationNotes?.split("; ")?.filter { it.isNotBlank() }.orEmpty()
             if (notes.isNotEmpty()) {

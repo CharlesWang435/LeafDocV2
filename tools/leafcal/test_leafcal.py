@@ -81,6 +81,9 @@ def test_two_phones_agree_and_match_truth():
         assert np.all(np.abs(leaf_T(r) - expected_mean_T()) < 0.02), (leaf_T(r), expected_mean_T())
         true_area = np.pi * 1000 * 650 * MM_PER_PX ** 2
         assert abs(float(r["leaf_area_mm2"]) - true_area) / true_area < 0.03, r["leaf_area_mm2"]
+        # Ellipse 2000 x 1300 px at 0.05 mm/px -> 100 x 65 mm.
+        assert abs(float(r["leaf_length_mm"]) - 100) / 100 < 0.02, r["leaf_length_mm"]
+        assert abs(float(r["leaf_width_mm"]) - 65) / 65 < 0.02, r["leaf_width_mm"]
     assert np.all(np.abs(leaf_T(a) - leaf_T(b)) < 0.01), (leaf_T(a), leaf_T(b))
 
 

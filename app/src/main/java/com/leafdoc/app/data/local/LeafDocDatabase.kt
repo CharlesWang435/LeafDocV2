@@ -10,7 +10,7 @@ import com.leafdoc.app.data.model.LeafSession
 
 @Database(
     entities = [LeafSession::class, LeafSegment::class],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -62,10 +62,19 @@ abstract class LeafDocDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // Calibrated leaf length and width (mm), nullable.
+                database.execSQL("ALTER TABLE leaf_segments ADD COLUMN leafLengthMm REAL DEFAULT NULL")
+                database.execSQL("ALTER TABLE leaf_segments ADD COLUMN leafWidthMm REAL DEFAULT NULL")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
-            MIGRATION_3_4
+            MIGRATION_3_4,
+            MIGRATION_4_5
         )
     }
 }

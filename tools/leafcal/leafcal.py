@@ -213,6 +213,8 @@ class QC:
     used_blank: bool = False
     leaf_coverage_pct: float = 0.0
     leaf_area_mm2: float | None = None
+    leaf_length_mm: float | None = None
+    leaf_width_mm: float | None = None
     leaf_T_R: float | None = None
     leaf_T_G: float | None = None
     leaf_T_B: float | None = None
@@ -322,6 +324,11 @@ def calibrate(img: Loaded, name: str, blank: Loaded | None = None) -> Result:
         qc.leaf_T_R, qc.leaf_T_G, qc.leaf_T_B = (round(float(v), 4) for v in m.mean(axis=0))
         if qc.mm_per_px:
             qc.leaf_area_mm2 = round(n_leaf * qc.mm_per_px ** 2, 1)
+            # Length and width: sides of the smallest rotated rectangle around the leaf.
+            hull = cv2.convexHull(cv2.findNonZero(leaf_full.astype(np.uint8)))
+            (_, _), (rw, rh), _ = cv2.minAreaRect(hull)
+            qc.leaf_length_mm = round(max(rw, rh) * qc.mm_per_px, 1)
+            qc.leaf_width_mm = round(min(rw, rh) * qc.mm_per_px, 1)
     return Result(T, leaf_full, wmask, qc)
 
 

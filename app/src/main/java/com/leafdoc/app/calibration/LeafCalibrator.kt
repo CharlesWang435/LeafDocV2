@@ -212,7 +212,13 @@ object LeafCalibrator {
             qc.leafTR = round(sum[0] / nLeaf, 4)
             qc.leafTG = round(sum[1] / nLeaf, 4)
             qc.leafTB = round(sum[2] / nLeaf, 4)
-            qc.mmPerPx?.let { qc.leafAreaMm2 = round(nLeaf * it * it, 1) }
+            qc.mmPerPx?.let { mm ->
+                qc.leafAreaMm2 = round(nLeaf * mm * mm, 1)
+                // Length and width: sides of the smallest rotated rectangle around the leaf.
+                val (longPx, shortPx) = ImageOps.minAreaRectSides(ImageOps.convexHull(leafFull, cw, ch))
+                qc.leafLengthMm = round(longPx * mm, 1)
+                qc.leafWidthMm = round(shortPx * mm, 1)
+            }
         }
         return CalibrationResult(cw, ch, x0, y0, t[0], t[1], t[2], leafFull, wmask, qc)
     }
@@ -270,6 +276,8 @@ data class CalibrationQc(
     var usedBlank: Boolean = false,
     var leafCoveragePct: Double = 0.0,
     var leafAreaMm2: Double? = null,
+    var leafLengthMm: Double? = null,
+    var leafWidthMm: Double? = null,
     var leafTR: Double? = null,
     var leafTG: Double? = null,
     var leafTB: Double? = null,
