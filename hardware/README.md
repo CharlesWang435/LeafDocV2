@@ -330,6 +330,7 @@ All pivot and mount screws are M3 socket head with the heads on the same side, t
 | 2026-12-02 | Camera hole found 17.95 mm off the lit-window centre (it had kept the original design's position): hole, chamfer and lens ring moved to the window centre and the old hole filled. Clamp lugs back to 3.75 mm (5 mm was too stiff for the knob lock). |
 | 2026-12-03 | Lid raised 48 mm (`lid_raise`) so a phone's 1× camera sees the whole lit window: lens-to-diffuser 93.8 → 141.8 mm. |
 | 2026-12-04 | Customers will use many different phones, so the lid became modular: split into base + camera top on a lip-and-rabbet joint held by magnets, with +10/+20 mm spacers sized from phone camera data. Guide rails on the light box and sleeves on the lid fix the open-lid sag. Rabbet ceilings filled at 45° and lips chamfered so everything prints without support. |
+| 2026-12-09 | Rejected universal phone mount (old files 14/15: dovetail base, MagSafe slider) deleted from the CAD; it had been left visible in the assembly. |
 
 ---
 
