@@ -40,6 +40,8 @@ def main() -> int:
     ap.add_argument("--until-flicker", action="store_true",
                     help="end on the first flickering frame; spread --count frames evenly up to it")
     ap.add_argument("--count", type=int, default=16, help="thumbnails with --until-flicker")
+    ap.add_argument("--offset", type=float, default=0.0,
+                    help="minutes to add to the labels, e.g. time from switch-on to the first photo")
     a = ap.parse_args()
 
     rows = list(csv.DictReader(open(a.run / "analysis_dng" / "metrics.csv")))
@@ -90,14 +92,18 @@ def main() -> int:
         ax.imshow(img)
         lum = 100 * float(rows[k]["lum_rel"])
         flick = band[k] > 5
-        ax.set_title(f"{t[k]:.1f} min" if a.until_flicker else f"{t[k]:.0f} min", fontsize=9, color=INK2, pad=3)
+        tl = t[k] + a.offset
+        ax.set_title(f"{tl:.1f} min" if (a.until_flicker or a.every < 1) else f"{tl:.0f} min", fontsize=9, color=INK2, pad=3)
         ax.text(0.5, -0.06, f"{lum:.0f} %" + ("  flicker" if flick else ""), transform=ax.transAxes,
                 ha="center", va="top", fontsize=9.5, color=WARN if flick else INK,
                 fontweight="bold" if i == 0 or flick else "normal")
     fig.suptitle(a.title, x=0.01, ha="left", fontsize=12, color=INK, fontweight="bold")
-    fig.text(0.01, 0.005, "Lit window only. Every thumbnail uses the same exposure and white balance "
-             "(taken from the first frame), so brightness and colour are directly comparable. "
-             "% = window-centre brightness vs the first frame.", fontsize=7.5, color=INK2, ha="left", va="bottom")
+    import textwrap
+    note = ("Lit window only. Every thumbnail uses the same exposure and white balance "
+            "(taken from the first frame), so brightness and colour are directly comparable. "
+            "% = window-centre brightness vs the first frame.")
+    fig.text(0.01, 0.005, "\n".join(textwrap.wrap(note, int(fig_w * 15))), fontsize=7.5, color=INK2,
+             ha="left", va="bottom")
     fig.tight_layout(rect=(0, 0.03, 1, 0.97), w_pad=0.4, h_pad=1.2)
     out = a.run / "timeline_strip.png"
     fig.savefig(out, facecolor="white")
