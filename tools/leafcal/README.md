@@ -1,6 +1,6 @@
 # leafcal: batch calibration for LeafStudio photos
 
-`leafcal` turns photos taken in the LeafStudio lightbox into calibrated, comparable leaf images, from **any phone and any camera app**. The LeafDoc app doesn't need to be installed.
+`leafcal` turns photos taken in the LeafStudio lightbox into calibrated, comparable leaf images, from **any phone and any camera app**. The LeafStudio app doesn't need to be installed.
 
 ## How it works
 

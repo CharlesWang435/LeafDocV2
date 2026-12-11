@@ -320,7 +320,7 @@ class CameraViewModel @Inject constructor(
                     // RAW master: save the .dng to the shared gallery for off-device use.
                     capturedImage.dngFilePath?.let { dngPath ->
                         val ts = System.currentTimeMillis()
-                        val parts = mutableListOf("LeafDoc")
+                        val parts = mutableListOf(EXPORT_BRAND)
                         if (session.farmerId.isNotEmpty()) parts.add(session.farmerId.take(20))
                         if (session.fieldId.isNotEmpty()) parts.add(session.fieldId.take(20))
                         parts.add("Leaf${session.leafNumber}")
@@ -715,7 +715,7 @@ class CameraViewModel @Inject constructor(
     }
 
     private fun simpleFileName(farmer: String, field: String, treatment: String, leaf: Int, ext: String): String {
-        val parts = mutableListOf("LeafDoc")
+        val parts = mutableListOf(EXPORT_BRAND)
         if (farmer.isNotEmpty()) parts.add(farmer.take(20))
         if (field.isNotEmpty()) parts.add(field.take(20))
         if (treatment.isNotEmpty()) parts.add(treatment.take(20))

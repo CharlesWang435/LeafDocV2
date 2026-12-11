@@ -1,12 +1,14 @@
 <div align="center">
 
-# LeafDoc
+# LeafStudio
+
+<sub>Formerly LeafDoc. LeafStudio is the name for both the lightbox hardware and the app.</sub>
 
 **A professional field-imaging and plant-health diagnosis tool for Android**
 
 Backlit leaf imaging at maximum quality in the field — a purpose-built handheld enclosure, full manual camera control, structured trial metadata, GPS tagging, lossless capture formats, and optional cloud AI disease diagnosis.
 
-<img src="images/leafdoc-device.webp" width="420" alt="The LeafDoc handheld enclosure with a phone mounted, showing a gallery of diagnosed corn leaf sessions"/>
+<img src="images/leafdoc-device.webp" width="420" alt="The LeafStudio handheld enclosure with a phone mounted, showing a gallery of diagnosed corn leaf sessions"/>
 
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)](#requirements)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7F52FF?logo=kotlin&logoColor=white)](#technology-stack)
@@ -21,7 +23,7 @@ Backlit leaf imaging at maximum quality in the field — a purpose-built handhel
 
 ## Overview
 
-LeafDoc turns an Android phone into a repeatable field-imaging instrument for agronomic trials and plant pathology work. A 3D-printed handheld enclosure clamps over a leaf and backlights it, so the phone captures the leaf in **transmittance** — light passing *through* the blade rather than reflecting off it. Interveinal chlorosis, water-soaked lesions, and mesophyll damage that are ambiguous in a reflected-light photograph become clearly visible, and the fixed geometry means every image in a trial is captured at the same distance, angle, and illumination.
+LeafStudio turns an Android phone into a repeatable field-imaging instrument for agronomic trials and plant pathology work. A 3D-printed handheld enclosure clamps over a leaf and backlights it, so the phone captures the leaf in **transmittance** — light passing *through* the blade rather than reflecting off it. Interveinal chlorosis, water-soaked lesions, and mesophyll damage that are ambiguous in a reflected-light photograph become clearly visible, and the fixed geometry means every image in a trial is captured at the same distance, angle, and illumination.
 
 The application supplies the rest: manual exposure and focus control built on CameraX and Camera2, a structured capture workflow in which every image is tagged with farmer, field, treatment, and leaf identifiers and stamped with GPS coordinates, and a choice of capture format — from maximum-quality JPEG to lossless TIFF or RAW/DNG.
 
@@ -43,7 +45,7 @@ The design goal throughout is repeatable data collection rather than casual phot
 
 ## The imaging device
 
-LeafDoc is designed around a companion handheld enclosure. A spring-loaded clamp holds the leaf flat against a backlit window; the phone mounts on top, aligned so the camera looks directly down onto the illuminated section of blade. The leaf is drawn through the slot to image successive sections, which the application captures as separate frames and later stitches into one continuous image.
+LeafStudio is designed around a companion handheld enclosure. A spring-loaded clamp holds the leaf flat against a backlit window; the phone mounts on top, aligned so the camera looks directly down onto the illuminated section of blade. The leaf is drawn through the slot to image successive sections, which the application captures as separate frames and later stitches into one continuous image.
 
 <div align="center">
 <img src="images/leafdoc-cad.webp" width="640" alt="CAD render of the enclosure: a leaf passing through the imaging slot beneath a clamped phone mount"/>
@@ -80,7 +82,7 @@ The enclosure went through several print revisions before the current clamp-and-
 | TIFF | 8-bit | Yes | Uncompressed master written by a self-contained baseline TIFF encoder (no third-party dependency) |
 | RAW / DNG | Sensor native | Yes | Camera2 `RAW_SENSOR` capture via `DngCreator` on RAW-capable lenses; enabled from the camera toolbar |
 
-Android cannot decode TIFF or DNG, so LeafDoc generates a JPEG proxy for in-app preview and AI analysis while preserving the original file byte-for-byte on export.
+Android cannot decode TIFF or DNG, so LeafStudio generates a JPEG proxy for in-app preview and AI analysis while preserving the original file byte-for-byte on export.
 
 ### Two field workflows
 
@@ -157,7 +159,7 @@ On Windows, use `gradlew.bat`. Both wrapper scripts are committed.
 
 ## Architecture
 
-LeafDoc uses MVVM with Jetpack Compose, Hilt dependency injection, Room persistence, and Kotlin coroutines and Flow throughout.
+LeafStudio uses MVVM with Jetpack Compose, Hilt dependency injection, Room persistence, and Kotlin coroutines and Flow throughout.
 
 ```
 com.leafdoc.app/
@@ -204,11 +206,11 @@ For the design of the multi-provider diagnosis layer, see [ARCHITECTURE_MULTI_PR
 
 ## Data handling
 
-Images and metadata are stored locally on the device; there is no LeafDoc backend service. When AI diagnosis is invoked, the selected frame — as a JPEG, downscaled where required by the provider's limits — is transmitted to the chosen third-party provider, along with the prompt text and, where present, the session's GPS coordinates. No image leaves the device unless the user explicitly starts an analysis. Review the privacy terms of any provider you enable before using LeafDoc with sensitive trial data.
+Images and metadata are stored locally on the device; there is no LeafStudio backend service. When AI diagnosis is invoked, the selected frame — as a JPEG, downscaled where required by the provider's limits — is transmitted to the chosen third-party provider, along with the prompt text and, where present, the session's GPS coordinates. No image leaves the device unless the user explicitly starts an analysis. Review the privacy terms of any provider you enable before using LeafStudio with sensitive trial data.
 
 ## Known limitations
 
-- **Full-sensor 50/200 MP capture** depends on the device exposing the standard Camera2 maximum-resolution stream map. Several manufacturers gate their highest-resolution mode behind a vendor SDK; on those devices LeafDoc captures the device's standard maximum and offers RAW/DNG as the uncompressed alternative.
+- **Full-sensor 50/200 MP capture** depends on the device exposing the standard Camera2 maximum-resolution stream map. Several manufacturers gate their highest-resolution mode behind a vendor SDK; on those devices LeafStudio captures the device's standard maximum and offers RAW/DNG as the uncompressed alternative.
 - **TIFF and RAW/DNG masters cannot be decoded by Android**, so in-app preview and AI analysis operate on a JPEG proxy. Exported masters are unaffected.
 - **Focus peaking and zebra (overexposure) toggles** are present in Settings and their analysers are implemented, but the corresponding preview overlays are not yet drawn.
 - **The project currently has no automated test suite**; `./gradlew test` succeeds with no tests to run.

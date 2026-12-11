@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">LeafDoc</string>
+    <string name="app_name">LeafStudio</string>
 
     <!-- Camera Screen -->
     <string name="camera_permission_required">Camera Permission Required</string>
-    <string name="camera_permission_rationale">LeafDoc needs camera and location access to capture and tag leaf images.</string>
+    <string name="camera_permission_rationale">LeafStudio needs camera and location access to capture and tag leaf images.</string>
     <string name="grant_permissions">Grant Permissions</string>
     <string name="capture">Capture</string>
     <string name="start_session">Start Session</string>
@@ -146,9 +146,9 @@
     <string name="flash_torch">Torch</string>
 
     <!-- Export Location Options -->
-    <string name="location_pictures">Pictures/LeafDoc</string>
-    <string name="location_documents">Documents/LeafDoc</string>
-    <string name="location_downloads">Downloads/LeafDoc</string>
+    <string name="location_pictures">Pictures/LeafStudio</string>
+    <string name="location_documents">Documents/LeafStudio</string>
+    <string name="location_downloads">Downloads/LeafStudio</string>
     <string name="location_custom">Custom Location</string>
 
     <!-- Diagnosis Status -->

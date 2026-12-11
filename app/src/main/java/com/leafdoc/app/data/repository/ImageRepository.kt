@@ -13,6 +13,7 @@ import com.leafdoc.app.data.model.CaptureFormat
 import com.leafdoc.app.data.model.ExportSettings
 import com.leafdoc.app.data.model.ImageFormat
 import com.leafdoc.app.data.model.ExportLocation
+import com.leafdoc.app.data.model.EXPORT_BRAND
 import com.leafdoc.app.data.model.LeafSession
 import com.leafdoc.app.data.model.LeafSegment
 import com.leafdoc.app.util.TiffWriter
@@ -143,7 +144,7 @@ class ImageRepository @Inject constructor(
     }
 
     /**
-     * Saves a captured RAW/DNG master to shared storage (Pictures/LeafDoc) so it's immediately
+     * Saves a captured RAW/DNG master to shared storage (Pictures/LeafStudio) so it's immediately
      * available in the device gallery / Files for off-device scientific use. Consumes the temp file.
      */
     suspend fun saveRawToGallery(srcPath: String, fileName: String): Boolean = withContext(Dispatchers.IO) {
@@ -154,7 +155,7 @@ class ImageRepository @Inject constructor(
                 val contentValues = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                     put(MediaStore.MediaColumns.MIME_TYPE, "image/x-adobe-dng")
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/LeafDoc")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$EXPORT_BRAND")
                 }
                 val uri = context.contentResolver.insert(
                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues
@@ -165,7 +166,7 @@ class ImageRepository @Inject constructor(
             } else {
                 val dir = File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                    "LeafDoc"
+                    EXPORT_BRAND
                 ).apply { mkdirs() }
                 src.copyTo(File(dir, fileName), overwrite = true)
             }
@@ -315,13 +316,13 @@ class ImageRepository @Inject constructor(
         val srcExt = sourceFile.extension.lowercase()
         if (srcExt == "tiff" || srcExt == "tif" || srcExt == "dng") {
             val base = customFileName?.substringBeforeLast('.')
-                ?: "LeafDoc_${dateFormat.format(Date())}"
+                ?: "${EXPORT_BRAND}_${dateFormat.format(Date())}"
             val mime = if (srcExt == "dng") "image/x-adobe-dng" else "image/tiff"
             return@withContext exportRawBytes(sourceFile, "$base.$srcExt", mime, settings)
         }
 
         val fileName = customFileName
-            ?: "LeafDoc_${dateFormat.format(Date())}.${settings.format.extension}"
+            ?: "${EXPORT_BRAND}_${dateFormat.format(Date())}.${settings.format.extension}"
 
         // Full-sensor JPEGs exported as JPEG: copy the original bytes (lossless, keeps EXIF,
         // no giant bitmap). Smaller images still go through the re-encode path below.
@@ -369,7 +370,7 @@ class ImageRepository @Inject constructor(
             val contentValues = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "$subDir/LeafDoc")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$subDir/$EXPORT_BRAND")
             }
             val uri = context.contentResolver.insert(collection, contentValues) ?: return null
             context.contentResolver.openOutputStream(uri)?.use { out ->
@@ -377,7 +378,7 @@ class ImageRepository @Inject constructor(
             }
             uri
         } else {
-            val dir = File(Environment.getExternalStoragePublicDirectory(subDir), "LeafDoc").apply { mkdirs() }
+            val dir = File(Environment.getExternalStoragePublicDirectory(subDir), EXPORT_BRAND).apply { mkdirs() }
             val dest = File(dir, fileName)
             src.copyTo(dest, overwrite = true)
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", dest)
@@ -390,10 +391,10 @@ class ImageRepository @Inject constructor(
         settings: ExportSettings
     ): Uri? {
         val relativePath = when (settings.exportLocation) {
-            ExportLocation.PICTURES_FOLDER -> "${Environment.DIRECTORY_PICTURES}/LeafDoc"
-            ExportLocation.DOCUMENTS_FOLDER -> "${Environment.DIRECTORY_DOCUMENTS}/LeafDoc"
-            ExportLocation.DOWNLOADS_FOLDER -> "${Environment.DIRECTORY_DOWNLOADS}/LeafDoc"
-            ExportLocation.CUSTOM -> "${Environment.DIRECTORY_PICTURES}/LeafDoc"
+            ExportLocation.PICTURES_FOLDER -> "${Environment.DIRECTORY_PICTURES}/$EXPORT_BRAND"
+            ExportLocation.DOCUMENTS_FOLDER -> "${Environment.DIRECTORY_DOCUMENTS}/$EXPORT_BRAND"
+            ExportLocation.DOWNLOADS_FOLDER -> "${Environment.DIRECTORY_DOWNLOADS}/$EXPORT_BRAND"
+            ExportLocation.CUSTOM -> "${Environment.DIRECTORY_PICTURES}/$EXPORT_BRAND"
         }
 
         val contentValues = ContentValues().apply {
@@ -430,7 +431,7 @@ class ImageRepository @Inject constructor(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
         }
 
-        val leafDocDir = File(baseDir, "LeafDoc").apply { mkdirs() }
+        val leafDocDir = File(baseDir, EXPORT_BRAND).apply { mkdirs() }
         val file = File(leafDocDir, fileName)
 
         FileOutputStream(file).use { outputStream ->
@@ -476,7 +477,7 @@ class ImageRepository @Inject constructor(
         format: ImageFormat
     ): String {
         val parts = mutableListOf<String>()
-        parts.add("LeafDoc")
+        parts.add(EXPORT_BRAND)
 
         if (session.farmerId.isNotEmpty()) {
             parts.add(session.farmerId.take(20))

@@ -22,10 +22,13 @@ enum class ImageFormat(
     TIFF("TIFF", "tiff", "image/tiff", false)
 }
 
+/** User-facing brand used for the export folder and exported file names. */
+const val EXPORT_BRAND = "LeafStudio"
+
 enum class ExportLocation(val displayName: String) {
-    PICTURES_FOLDER("Pictures/LeafDoc"),
-    DOCUMENTS_FOLDER("Documents/LeafDoc"),
-    DOWNLOADS_FOLDER("Downloads/LeafDoc"),
+    PICTURES_FOLDER("Pictures/$EXPORT_BRAND"),
+    DOCUMENTS_FOLDER("Documents/$EXPORT_BRAND"),
+    DOWNLOADS_FOLDER("Downloads/$EXPORT_BRAND"),
     CUSTOM("Custom Location")
 }
 

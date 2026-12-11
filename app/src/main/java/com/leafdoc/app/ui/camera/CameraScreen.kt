@@ -1514,7 +1514,7 @@ private fun PermissionRequest(
         EmptyState(
             icon = Icons.Default.CameraAlt,
             title = "Allow camera access",
-            body = "LeafDoc needs the camera to photograph leaves. Location is optional and is used to tag each capture with GPS coordinates.",
+            body = "LeafStudio needs the camera to photograph leaves. Location is optional and is used to tag each capture with GPS coordinates.",
             actionLabel = "Continue",
             onAction = onRequestPermissions
         )

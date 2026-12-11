@@ -231,7 +231,7 @@ class ResultsViewModel @Inject constructor(
 
     private fun buildExportFileName(session: LeafSession, format: ImageFormat): String {
         val parts = mutableListOf<String>()
-        parts.add("LeafDoc")
+        parts.add(EXPORT_BRAND)
 
         if (session.farmerId.isNotEmpty()) {
             parts.add(session.farmerId.take(20))
