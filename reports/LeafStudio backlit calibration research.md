@@ -4,6 +4,8 @@ LeafStudio's per-pixel division by the bare diffuser is the right core operation
 
 A note on evidence. Many magnitudes in this report (the inter-reflection gain, the stray-light offset, the edge-falloff model, every QC threshold) are first-principles estimates or engineering proposals from the research notes, not published values. They are labelled "inference" or "proposal" where they appear. The phone-only tests at the end exist to replace them with measured numbers for each box.
 
+**Update 2026-12-11: the light source is now the first problem.** A measured 9 V battery test (section "Light stability", below) shows the light losing about a quarter of its output in the first 20 s, collapsing at about 5 minutes and flickering from about 7 minutes. The uniform part of that sag is what the hybrid flat field's level term removes; the flicker is not correctable and those frames must be rejected. The 9 V supply is being replaced before any of the calibration steps below can be validated.
+
 ## The diffuser is the gray card, but not the ramp or the matrix
 
 The professor's challenge rests on a reflective-photography habit. There, a gray card supplies a neutral white point and an exposure reference. In a backlit transmittance box, the bare diffuser plays exactly that role, and plays it better. It is a transmissive white in the measurement plane, lit by the same LED-plus-diffuser emission as the leaf. So dividing each channel by the local diffuser level cancels LED color, LED drift, camera WB gains, exposure and vignetting at once, per pixel (inference in the color and white-balance notes). The working answer is therefore right about what the diffuser does. A per-channel division is a **diagonal (von Kries-type) correction**, and a diagonal matrix "guarantees only that neutral, or achromatic, scene materials … are corrected" ([Rowlands 2020, Opt. Eng.](https://www.spiedigitallibrary.org/journals/optical-engineering/volume-59/issue-11/110801/Color-conversion-matrices-in-digital-cameras-a-tutorial/10.1117/1.OE.59.11.110801.pdf); [Cheng et al., ICCV 2015](https://openaccess.thecvf.com/content_iccv_2015/papers/Cheng_Beyond_White_Ground_ICCV_2015_paper.pdf)). For a transmittance instrument this is exactly the right operation. It yields a well-defined **camera-band transmittance**, T_c = ∫E·T_leaf·S_c dλ / ∫E·S_c dλ. That quantity has no colorimetric content and depends on each phone's spectral sensitivity S_c.
@@ -50,7 +52,7 @@ The table below sets out what each approach removes. The rows are inferences fro
 
 The hybrid therefore removes **drift and the sharp edge**: the errors that separate frames and polynomials introduce. It leaves untouched the errors that the **leaf itself** introduces, namely the local recycling gain and the top-side stray light. Those need physical fixes or a separately validated correction. The leaf-optics note offers T ≈ (T_app − T_black)·(1 − R_L·R_D) with R_L ≈ T_app as a heuristic. It is a research-grade step and should not ship before the adjacency-kernel test measures R_D.
 
-Combining the notes exposes one practical consequence for the hybrid (my inference). Because the phone is clamped to the lid, **every leaf placement re-seats the camera**. Blank-to-leaf registration error is therefore incurred on every capture, not just once per session. The white-balance note's arithmetic shows why this matters only at the edge. A 2 mm shift costs about 0.3 % in the core (slope ~0.13 %/mm) but about 4 % at the bottom edge (~2 %/mm). The uniformity note gives the same picture: 0.5 mm costs about 1 % at the bottom and about 0.06 % in the core. Registering the blank by the detected window corners, and masking the steep zone, keeps this term negligible. The same constraint changes the warm-up advice. The white-balance note recommends warming up for at least 20 minutes, because LEDs take 15–20 minutes or more to stabilize ([DOE SSL report](https://www.energy.gov/sites/prod/files/2018/05/f51/ssl_ast-multi-source-led_2018.pdf); [USPTO 9526150](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/9526150)). But the uniformity note records that the light is on **only while the box is shut**, about 20 seconds per capture. So the relevant quantity is the first-20-second output curve under on/off cycling, not the LM-79 30-minute plateau ([Photonics.com](https://www.photonics.com/Article.aspx?AID=57372)). The workable rule is to shoot the blank and every leaf frame at the same fixed delay after the lid closes, and let P_c absorb the uniform residue. The flux temperature coefficient is about −0.2 to −1 %/°C ([UMYU Scientifica](https://publications.umyu.edu.ng/scientifica/index.php/usci/article/view/615/816)). Even a few degrees of drift within a capture is therefore percent-level and must be measured.
+Combining the notes exposes one practical consequence for the hybrid (my inference). Because the phone is clamped to the lid, **every leaf placement re-seats the camera**. Blank-to-leaf registration error is therefore incurred on every capture, not just once per session. The white-balance note's arithmetic shows why this matters only at the edge. A 2 mm shift costs about 0.3 % in the core (slope ~0.13 %/mm) but about 4 % at the bottom edge (~2 %/mm). The uniformity note gives the same picture: 0.5 mm costs about 1 % at the bottom and about 0.06 % in the core. Registering the blank by the detected window corners, and masking the steep zone, keeps this term negligible. The same constraint changes the warm-up advice. The white-balance note recommends warming up for at least 20 minutes, because LEDs take 15–20 minutes or more to stabilize ([DOE SSL report](https://www.energy.gov/sites/prod/files/2018/05/f51/ssl_ast-multi-source-led_2018.pdf); [USPTO 9526150](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/9526150)). But the uniformity note records that the light is on **only while the box is shut**, about 20 seconds per capture. So the relevant quantity is the first-20-second output curve under on/off cycling, not the LM-79 30-minute plateau ([Photonics.com](https://www.photonics.com/Article.aspx?AID=57372)). The workable rule is to shoot the blank and every leaf frame at the same fixed delay after the lid closes, and let P_c absorb the uniform residue. Measured since: on the current 9 V battery the light falls about 24 % in its first 20 s and the curve shifts as the battery runs down, so a fixed delay is not enough until the supply is replaced (see "Light stability"). The flux temperature coefficient is about −0.2 to −1 %/°C ([UMYU Scientifica](https://publications.umyu.edu.ng/scientifica/index.php/usci/article/view/615/816)). Even a few degrees of drift within a capture is therefore percent-level and must be measured.
 
 ## The box's faults are edges and imbalance, not strip ripple
 
@@ -73,6 +75,29 @@ For JPEG, the color note's per-frame fix is a small in-frame wedge with an opaqu
 
 Area is the most mature measurement, and peer systems set a realistic claim. The LI-3100C specifies about ±2 % at 10 cm² ([LI-COR](https://licor.com/env/products/leaf-area/LI-3100C/specs)). Leaf-IT's ratio to truth on printed shapes was 1.000 (95 % CI 0.996–1.005) ([Schrader et al. 2017](https://pmc.ncbi.nlm.nih.gov/articles/PMC5696424/)). Flattening dominates for curled leaves: 0.65 % error with a splint versus 5.6–12.1 % without ([Frontiers in Plant Science 2023](https://www.frontiersin.org/journals/plant-science/articles/10.3389/fpls.2023.1163700/pdf), snippet-level). The validation note's budget (inference) gives about ±2–2.5 % at k = 2 for a flat, centred leaf. Leaf lift is the largest one-sided term, at about **+1.4 % area per mm** at 142 mm. The window's true size must be measured per box with calipers rather than taken from CAD.
 
+## Light stability: the 9 V supply (measured 2026-12-10)
+
+This section replaces estimates with a measurement. Setup: Proto 1, empty box, lid closed, light left on, CMF Phone 1 in the LeafStudio app at ISO 100, 1/2000 s, Fluorescent white balance, RAW (DNG) every 10 s for 21 minutes, fresh alkaline 9 V battery. Brightness is the window-centre mean in linear RAW relative to the first lit frame. Scripts: `tools/lightbox_tests/`; results and plots: Notion page "9 V battery dimming test (2026-12-10)".
+
+| Time after switch-on | Brightness | What happened |
+|---|---|---|
+| 0 → 20 s | 100 % → 76 % | Fast sag, about 1 % per second |
+| 20 s → 1 min | 76 % → 65 % | Sag slows |
+| 1 → 5 min | about 65 %, −0.5 %/min | Plateau: median 0.9 % per 20 s, max 3.7 % |
+| 5.2 min | 60 % → 37 % in 20 s | Collapse; left/right and top/bottom of the window within 2–4 % of each other |
+| 7.1 min | about 13 % | Flicker starts (striped frames) |
+| 21 min | 2.8 % | Run stopped |
+
+Consequences for the calibration design:
+
+- **Blank-only normalization (current step 6) would be wrong by up to a third** when the blank and leaf frames are a minute apart. The sag is uniform across the window and its colour drift is small (B/G +2.5 %, R/G +1.0 % over 21 minutes), which is exactly what the hybrid's per-channel level term P_c removes. This is measured support for action 4.
+- **Flicker is not correctable.** When the boost converter cuts in and out, the rolling shutter records dark rows; in the flickering frames the light is off 40–65 % of the time. The pattern is neither uniform nor smooth, so no P_c, blank or polynomial removes it. Striped frames must be detected (row-banding score) and rejected.
+- **No LED PWM on a healthy supply.** Before the failure, frames at 1/2000 s showed no banding (score about 0.15 %), so the strips are not PWM-dimmed and test B is answered for this box: the shutter speed does not need to be a PWM-period multiple.
+- **The fixed-delay capture rule (action 9) fails on 9 V**, because the output curve depends on the battery's state of charge.
+- **Target for the replacement supply** (2S 18650 or wall): under 1 % change per 20 s and no flicker for a full session, verified with the same automated test.
+
+Limits: one battery, light left on continuously rather than lid open/close cycles, 10 s sampling. An earlier run with 30 s sampling was too sparse to resolve the collapse and is not used. LED warm-up is not yet separated from battery sag.
+
 ## Conclusion
 
 The professor's question has a sharper answer than "pros use gray cards". In this box the diffuser already is the gray card, and the calibration hierarchy inverts the usual photographic one. Tone linearity matters first. Leaf-induced illumination changes (recycling and lid stray light) come next, and no target of any kind fixes them. Spatial flat field follows, and cross-phone color comes last. The apparent conflict over blank frames dissolves once the errors are sorted by origin. Errors that come from the passage of time between frames or from the box's shape are removed by the hybrid. Errors that come from the leaf's presence are not removed by any flat field. They need blackened interiors now, and a measured adjacency correction or recycling-suppressing ND top layer later. The leaf-optics note estimates such a layer at T_ND = 0.5 would cut the G-band gain from about 8–14 % to about 2–3.5 %, at the cost of one stop of light.
@@ -84,6 +109,8 @@ The deeper implication concerns the claim the product makes. LeafStudio should p
 Tags: **[SW]** software (leafcal / app), **[HW]** hardware team, **[P]** protocol. Ranking is by value for effort within each horizon. Every threshold is a proposal from the notes, not a standard.
 
 **Before 2026-12-18 (8 days)**
+
+**Prerequisite (added 2026-12-11):** replace the 9 V battery with a 2S 18650 pack or a wall supply and rerun the light-stability test (`tools/lightbox_tests`) until it meets under 1 % per 20 s with no flicker. Until then, no calibrated measurement on this box is trustworthy.
 
 | # | Tag | Action | Why / source note |
 |---|---|---|---|
@@ -98,7 +125,7 @@ Tags: **[SW]** software (leafcal / app), **[HW]** hardware team, **[P]** protoco
 | 9 | P | Capture rule: blank and leaf frames shot at the same fixed delay after lid close; re-shoot blank per session and per phone | Light runs only ~20 s per capture (uniformity) |
 | 10 | SW | Tighten QC: fit-RMS FAIL at 3 % when no blank (currently 8 %); count bare diffuser excluding wedge strip, mask and halo band | Validation note: 8 % allows a larger error than the wedge tolerance |
 | 11 | P | Report T as a per-box, per-phone camera-band index; state that no CCM is applied and cross-phone color is uncalibrated; do not compare with sphere literature | Leaf optics Q3, validation |
-| 12 | P | Run the phone-only acceptance tests below on both boxes with the CMF Phone 1 (DNG if available) and archive them as the box certificate | Validation §6 |
+| 12 | P | Run the phone-only acceptance tests below on both boxes with the CMF Phone 1 (DNG confirmed available in the LeafStudio app; check the RAW toggle, which resets when leaving the camera screen) and archive them as the box certificate | Validation §6 |
 
 **Later (research-grade or next hardware revision)**
 
@@ -120,8 +147,8 @@ All tests use locked ISO, shutter, WB and focus on the 1× lens, with DNG where 
 
 | Test (time) | Procedure | Output |
 |---|---|---|
-| A. Lid-close output curve (15 min) | From cold, close box and shoot every 2 s for 60 s, then every 30 s to 10 min; repeat on fresh and part-used 9 V | Drift t = 2→20 s; fixed capture delay |
-| B. PWM (2 min) | Shortest shutter (1/1000–1/4000 s) vs 1/30 s | Banding → shutter must be a PWM-period multiple |
+| A. Lid-close output curve (15 min) | From cold, close box and shoot every 2 s for 60 s, then every 30 s to 10 min; repeat on fresh and part-used 9 V | Drift t = 2→20 s; fixed capture delay. **Done once on 9 V** (light left on, 10 s steps): −24 % in 20 s, collapse at 5.2 min, flicker at 7.1 min; repeat on the new supply |
+| B. PWM (2 min) | Shortest shutter (1/1000–1/4000 s) vs 1/30 s | Banding → shutter must be a PWM-period multiple. **Answered:** no banding at 1/2000 s on a healthy supply, so no PWM; banding appears only when the 9 V supply fails |
 | C. Linearity (10 min, once per phone) | Empty box at 5–7 shutter speeds, 1-stop steps | JPEG curve vs inverse sRGB; per-phone LUT |
 | D. System map and uniformity (5 min) | 5 blanks averaged in linear, median-filtered 2–3 mm, ~2 mm grid | 9-region min/max, U0, P5/P95, CV, max gradient, usable area, R/G and B/G maps |
 | E. Box vs camera separation (15 min) | Shift series on clamp shuttle (x = −30…+30 mm); 180° box rotation only if a lid-open light override exists; second phone if available | Whether slope and B/G drift belong to the box or the camera |
@@ -159,6 +186,7 @@ All tests use locked ISO, shutter, WB and focus on the 1× lens, with DNG where 
 | Shot-to-shot ROI CV / per-pixel SD | < 0.5 % / < 1 % | — | — | Uniformity |
 | Day-to-day (re-seated) | ≤ 1 pp in P5/P95 | — | — | Uniformity |
 | PWM periodic row component | ≤ 1 % | — | — | White balance |
+| Light stability over a session (measured target, 2026-12-11) | < 1 % per 20 s, no banding | 1–3 % per 20 s | Striped (flickering) frame | Battery test |
 | JPEG linearity vs inverse sRGB (0.3–1.0) | < 3 % | ≥ 3 % → DNG or LUT | — | Uniformity |
 | Position test (ND gel across field) | < 2 % relative spread | — | — | Leaf optics |
 | Grid residual / tilt | ≤ 0.5 % / ≤ 1° | 0.5–1.5 % | > 1.5 % | Validation |
