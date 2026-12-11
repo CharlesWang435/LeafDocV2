@@ -1,0 +1,34 @@
+#!/bin/sh
+# LeafStudio pre-commit guard (see docs/PROJECT_RECORDS.md, section 3).
+# Blocks camera raw files and any staged file over 25 MB. Raw data belongs in the
+# cloud drive, linked from Notion; Git keeps code, CAD and scripts.
+# Enable once per clone:  git config core.hooksPath .githooks
+
+limit=26214400
+fail=0
+list=$(mktemp 2>/dev/null || echo ".git/precommit-files.$$")
+git diff --cached --name-only --diff-filter=AM > "$list"
+
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  lower=$(printf '%s' "$f" | tr 'A-Z' 'a-z')
+  case "$lower" in
+    *.dng|*.cr2|*.cr3|*.nef|*.arw|*.raf|*.orf|*.rw2)
+      echo "pre-commit: '$f' is a camera raw file. Put raw data in the cloud drive and link it from Notion." >&2
+      fail=1
+      continue
+      ;;
+  esac
+  size=$(git cat-file -s ":$f" 2>/dev/null || echo 0)
+  if [ "$size" -gt "$limit" ]; then
+    echo "pre-commit: '$f' is $((size / 1048576)) MB (limit 25 MB). Keep large files out of Git." >&2
+    fail=1
+  fi
+done < "$list"
+rm -f "$list"
+
+if [ "$fail" -ne 0 ]; then
+  echo "pre-commit: commit blocked. See docs/PROJECT_RECORDS.md. Bypass only on purpose with --no-verify." >&2
+  exit 1
+fi
+exit 0

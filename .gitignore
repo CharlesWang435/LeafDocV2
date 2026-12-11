@@ -87,3 +87,11 @@ report_draft.md
 # Python
 __pycache__/
 *.pyc
+
+# Raw data stays out of Git (cloud drive + Notion link; see docs/PROJECT_RECORDS.md)
+*.dng
+*.DNG
+*.cr2
+*.nef
+*.arw
+/data/
