@@ -44,4 +44,4 @@ Keep the photos (about 24 MB per DNG) out of Git. Put the run folder in the clou
 | `plot_brightness.py` | Brightness vs time plot |
 | `adb_ui.py` | Small helper: `dump` the app's UI, `tap` a label, take a `shot` of the screen |
 
-- `timeline_strip.py`: one thumbnail per N minutes of the lit window, all rendered with the first frame's exposure and white balance, so brightness is comparable (`python tools/lightbox_tests/timeline_strip.py "<run folder>" --every 1`).
+- `timeline_strip.py`: one thumbnail per N minutes of the lit window, all rendered with the first frame's exposure and white balance, so brightness is comparable (`python tools/lightbox_tests/timeline_strip.py "<run folder>" --every 1`, or `--until-flicker --count 16` to end on the first flickering frame).

@@ -37,12 +37,19 @@ def main() -> int:
     ap.add_argument("--every", type=float, default=1.0, help="minutes between thumbnails")
     ap.add_argument("--title", default="LeafStudio light over time")
     ap.add_argument("--rows", type=int, default=2)
+    ap.add_argument("--until-flicker", action="store_true",
+                    help="end on the first flickering frame; spread --count frames evenly up to it")
+    ap.add_argument("--count", type=int, default=16, help="thumbnails with --until-flicker")
     a = ap.parse_args()
 
     rows = list(csv.DictReader(open(a.run / "analysis_dng" / "metrics.csv")))
     t = np.array([float(r["min"]) for r in rows])
     band = np.array([float(r["banding_pct"]) for r in rows])
-    picks = sorted({int(np.argmin(abs(t - m))) for m in np.arange(0, t[-1] + 1e-6, a.every)})
+    if a.until_flicker and (band > 5).any():
+        last = int(np.argmax(band > 5))
+        picks = sorted({int(round(v)) for v in np.linspace(0, last, a.count)})
+    else:
+        picks = sorted({int(np.argmin(abs(t - m))) for m in np.arange(0, t[-1] + 1e-6, a.every)})
 
     z = np.load(a.run / "analysis_dng" / "window.npz")
     mask_small = z["mask"]
@@ -83,7 +90,7 @@ def main() -> int:
         ax.imshow(img)
         lum = 100 * float(rows[k]["lum_rel"])
         flick = band[k] > 5
-        ax.set_title(f"{t[k]:.0f} min", fontsize=9, color=INK2, pad=3)
+        ax.set_title(f"{t[k]:.1f} min" if a.until_flicker else f"{t[k]:.0f} min", fontsize=9, color=INK2, pad=3)
         ax.text(0.5, -0.06, f"{lum:.0f} %" + ("  flicker" if flick else ""), transform=ax.transAxes,
                 ha="center", va="top", fontsize=9.5, color=WARN if flick else INK,
                 fontweight="bold" if i == 0 or flick else "normal")
